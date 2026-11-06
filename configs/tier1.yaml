@@ -54,8 +54,8 @@ apps:
     test_strength: functional
   - id: media/ffmpeg
     version: "9.0"
-    test_strength: smoke
-    note: "Heavy; smoke-ok until lavfi null encode is proven in CI"
+    test_strength: functional
+    note: "lavfi nullsrc/anullsrc → null mux"
 
 # Smaller gate for GitHub Actions PR/nightly time budgets
 ci_subset:
@@ -71,3 +71,6 @@ ci_subset:
 matrix:
   toolchains: [clang, gcc]
   presets: [baseline, optimize]
+  # C1b differential — run via paper_eval --include-sanitize (ci_subset by default)
+  sanitize_presets: [sanitize]
+  sanitize_apps: ci_subset

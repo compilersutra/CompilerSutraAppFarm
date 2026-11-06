@@ -38,4 +38,7 @@ matrices. AppFarm makes the same idea open and scriptable.
 3. Results always tagged with runner / ISA / emulated  
 4. Perf claims only from documented methodology on real hardware  
 
+Falsifiable claim rungs (C0–C3, case studies, artifact): [`CLAIMS.md`](CLAIMS.md).  
+Paper evidence plan: [`paper-outline.md`](paper-outline.md).
+
 See also: [RELEASE.md](RELEASE.md), [ARCHITECTURE.md](ARCHITECTURE.md).

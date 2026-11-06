@@ -18,15 +18,21 @@
       "--disable-network",
       "--disable-debug",
       "--disable-ffplay",
-      "--disable-ffprobe"
+      "--disable-ffprobe",
+      "--enable-filter=nullsrc,nullsink,anullsrc,anullsink",
+      "--enable-encoder=rawvideo,pcm_s16le",
+      "--enable-decoder=rawvideo,pcm_s16le",
+      "--enable-muxer=null,rawvideo",
+      "--enable-demuxer=rawvideo"
     ]
   },
   "test": {
     "command": [
-      "./ffmpeg",
-      "-version"
+      "sh",
+      "-c",
+      "./ffmpeg -hide_banner -f lavfi -i nullsrc=s=64x64:d=0.05 -f lavfi -i anullsrc=r=44100:cl=mono:d=0.05 -c:v rawvideo -c:a pcm_s16le -f null -y /dev/null"
     ],
-    "timeout_sec": 60
+    "timeout_sec": 120
   },
   "perf": {
     "csperf": {
@@ -35,8 +41,9 @@
       "warmup_runs": 0,
       "repeat_runs": 1,
       "workload": [
-        "./ffmpeg",
-        "-version"
+        "sh",
+        "-c",
+        "./ffmpeg -hide_banner -f lavfi -i nullsrc=s=64x64:d=0.05 -c:v rawvideo -f null -y /dev/null"
       ]
     }
   }

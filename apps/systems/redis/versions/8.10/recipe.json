@@ -21,9 +21,9 @@
     "command": [
       "sh",
       "-c",
-      "./src/redis-server --version && ./src/redis-cli --version"
+      "set -e; port=$((18000 + $$ % 1000)); ./src/redis-server --port \"$port\" --save \"\" --appendonly no --daemonize yes --pidfile /tmp/csfarm-redis-$$.pid --logfile /tmp/csfarm-redis-$$.log; trap './src/redis-cli -p \"$port\" shutdown nosave >/dev/null 2>&1 || true; rm -f /tmp/csfarm-redis-$$.pid /tmp/csfarm-redis-$$.log' EXIT; sleep 0.5; ./src/redis-cli -p \"$port\" PING | grep -qx PONG; ./src/redis-cli -p \"$port\" SET csfarm ok | grep -qx OK; ./src/redis-cli -p \"$port\" GET csfarm | grep -qx ok"
     ],
-    "timeout_sec": 120
+    "timeout_sec": 180
   },
   "perf": {
     "csperf": {

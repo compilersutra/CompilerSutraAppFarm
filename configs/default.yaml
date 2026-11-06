@@ -96,6 +96,10 @@ compiler:
       cflags: ["-O2"]
       cxxflags: ["-O2"]
     optimize:
+      # -O3 only — keep -ffast-math in ``fastmath`` (breaks apps like Redis/clang).
+      cflags: ["-O3"]
+      cxxflags: ["-O3"]
+    fastmath:
       cflags: ["-O3", "-ffast-math"]
       cxxflags: ["-O3", "-ffast-math"]
     sanitize:

@@ -357,7 +357,15 @@ class BuildStage(Stage):
 
         try:
             if build_root.exists():
-                shutil.rmtree(build_root)
+                try:
+                    shutil.rmtree(build_root)
+                except OSError as exc:
+                    return StageResult(
+                        self.name,
+                        StageStatus.FAILED,
+                        f"cannot clear build dir {build_root}: {exc} "
+                        "(often root/nobody files from Docker — remove work/<toolchain>)",
+                    )
             build_root.mkdir(parents=True)
             shutil.copytree(
                 src,

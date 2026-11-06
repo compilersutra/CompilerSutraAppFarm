@@ -176,6 +176,8 @@ matrix. Arm64 cross-build needs buildx+QEMU (or a native ARM host).
 | Docker: full farm from scratch | **Not yet** |
 | `database/mongodb` | Builds **mongo-c-driver** (full `mongod` not wired) |
 | CI | Unit + CLI smoke (`.github/workflows/ci.yml`); tier-1 subset on path changes |
+| Paper / claim ladder | [`docs/CLAIMS.md`](docs/CLAIMS.md) — trust **tier-1** evidence, not catalog size |
+| C1 host matrix | **PASS** — see [`docs/paper-tables.md`](docs/paper-tables.md) (`python3 scripts/paper_eval.py`) |
 
 Release notes: [`CHANGELOG.md`](CHANGELOG.md) · contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md) ·
 checklist: [`docs/RELEASE.md`](docs/RELEASE.md).

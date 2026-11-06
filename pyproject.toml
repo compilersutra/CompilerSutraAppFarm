@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "compilersutra-appfarm"
-version = "0.1.1"
+version = "0.1.2"
 description = "Typed OSS application farm for compiler testing (csfarm)"
 readme = "README.md"
 requires-python = ">=3.11"

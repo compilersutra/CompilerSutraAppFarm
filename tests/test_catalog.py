@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_package_version() -> None:
     from csfarm import __version__
 
-    assert __version__ == "0.1.1"
+    assert __version__ == "0.1.2"
 
 
 def test_catalog_linguistic_order() -> None:

@@ -7,6 +7,24 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2] — 2026-11-06
+
+### Added
+
+- Claim ladder [`docs/CLAIMS.md`](docs/CLAIMS.md); best-paper outline + generated
+  [`docs/paper-tables.md`](docs/paper-tables.md) via `scripts/paper_eval.py`
+- Tier-1 functional guards (`csfarm.tier1_guard` + pytest)
+- Redis PING/SET/GET test; ffmpeg lavfi functional test; sqlite 3.53 fossil archive
+- `fastmath` preset (`-ffast-math`); `optimize` is `-O3` only
+- Case studies, PERF-RUN log, LaTeX skeleton under `papers/appfarm/`
+- `scripts/docker_tier1.sh` for separate Docker T5 reports
+
+### Evidence (host)
+
+- C1: tier-1 clang/gcc × baseline/optimize all PASS (functional)
+- C1b: sanitize CI-subset differentials recorded
+- C3: wall-clock timing rows tagged `tool: csfarm`
+
 ## [0.1.1] — 2026-11-01
 
 ### Added
