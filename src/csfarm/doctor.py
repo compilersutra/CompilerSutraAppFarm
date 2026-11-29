@@ -47,7 +47,30 @@ def run_doctor(root: Path) -> list[Check]:
         _which("nasm"),
         _which("qemu-aarch64"),
         _which("csperf"),
+        _which("hipcc"),
+        _which("csrun"),
+        _which("nix"),
     ]
+    flake = root / "flake.nix"
+    checks.append(
+        Check(
+            "flake.nix",
+            flake.is_file(),
+            False,
+            str(flake) if flake.is_file() else "missing (optional Nix substrate)",
+        )
+    )
+    nix_clang = root / "configs" / "toolchains" / "nix-clang.yaml"
+    checks.append(
+        Check(
+            "nix-clang.yaml",
+            nix_clang.is_file(),
+            False,
+            str(nix_clang)
+            if nix_clang.is_file()
+            else "run scripts/emit_nix_toolchains.py",
+        )
+    )
     have_cc = shutil.which("clang") or shutil.which("gcc")
     checks.append(
         Check("c_compiler", bool(have_cc), True, have_cc or "need clang or gcc")

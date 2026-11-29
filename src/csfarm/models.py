@@ -93,6 +93,8 @@ class MatrixConfig(BaseModel):
     # If empty, falls back to toolchains.enabled from ToolchainsHubConfig
     toolchains: list[str] = Field(default_factory=list)
     flag_presets: list[str] = Field(default_factory=lambda: ["baseline"])
+    # Concrete farm backends only (cpu|hip|opencl|vulkan). Default keeps CI CPU-only.
+    backends: list[str] = Field(default_factory=lambda: ["cpu"])
     fail_on_build_error: bool = True
     fail_on_test_error: bool = True
     fail_on_regress_pct: float | None = 5.0
@@ -181,6 +183,8 @@ class AppIdentity(BaseModel):
     default_version: str
     correctness: str | None = None
     perf_backend: str = "cpu"
+    # Declared execution backends (authoritative capability). Default inferred as [cpu].
+    backends: list[str] = Field(default_factory=list)
     description: str | None = None
     # App-local flag customization (applies to every version unless recipe adds more)
     flags: FlagSet = Field(default_factory=FlagSet)
@@ -209,6 +213,16 @@ class BuildSpec(BaseModel):
     commands: list[list[str]] = Field(default_factory=list)
 
 
+class BuildOverride(BaseModel):
+    """Partial build overlay for recipe.targets.*.build (arrays replace on resolve)."""
+
+    system: str | None = None
+    args: list[str] | None = None
+    env: dict[str, str] | None = None
+    workdir: str | None = None
+    commands: list[list[str]] | None = None
+
+
 class TestSpec(BaseModel):
     command: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
@@ -232,13 +246,25 @@ class PerfSpec(BaseModel):
     csperf: CsperfRecipe | None = None
 
 
+class TargetSpec(BaseModel):
+    """Per-backend overrides. When present on a recipe, targets are authoritative."""
+
+    requires: list[str] = Field(default_factory=list)
+    build: BuildOverride | None = None
+    test: TestSpec | None = None
+    perf: PerfSpec | None = None
+
+
 class Recipe(BaseModel):
     version: str
+    schema_version: int | None = None
     source: SourceSpec
     toolchain: ToolchainOverride = Field(default_factory=ToolchainOverride)
     build: BuildSpec
     test: TestSpec | None = None
     perf: PerfSpec | None = None
+    # backend name → target (cpu|hip|opencl|vulkan). Schema v2 dual-backend recipes.
+    targets: dict[str, TargetSpec] = Field(default_factory=dict)
 
 
 class FlagLayers(BaseModel):

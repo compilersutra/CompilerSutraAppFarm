@@ -1,7 +1,8 @@
 {
   "version": "5.6.2",
   "source": {
-    "url": "https://github.com/tukaani-project/xz.git",
+    "kind": "archive",
+    "url": "https://github.com/tukaani-project/xz/releases/download/v5.6.2/xz-5.6.2.tar.gz",
     "ref": "v5.6.2"
   },
   "toolchain": {
@@ -12,20 +13,8 @@
     "ldflags": []
   },
   "build": {
-    "system": "custom",
-    "commands": [
-      [
-        "autoreconf",
-        "-fi"
-      ],
-      [
-        "./configure"
-      ],
-      [
-        "make",
-        "-j4"
-      ]
-    ]
+    "system": "configure",
+    "args": []
   },
   "test": {
     "command": [

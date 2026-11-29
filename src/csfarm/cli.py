@@ -9,6 +9,7 @@ from rich.console import Console
 from rich.table import Table
 
 from csfarm import __version__
+from csfarm.backends import BackendError
 from csfarm.doctor import doctor_ok, run_doctor
 from csfarm.patterns import OverlayKind
 from csfarm.reports import (
@@ -103,8 +104,24 @@ def plan_run(
         help="Toolchain id (default: toolchains.default in config).",
     ),
     flags: str | None = typer.Option(None, "--flags", "-F", help="Preset registry key."),
+    backend: str = typer.Option(
+        "cpu",
+        "--backend",
+        "-B",
+        help="Execution backend: cpu|hip|opencl|vulkan (concrete; not 'gpu').",
+    ),
     cflag: list[str] = typer.Option([], "--cflag", help="CLI overlay CFLAG."),
     cxxflag: list[str] = typer.Option([], "--cxxflag", help="CLI overlay CXXFLAG."),
+    cc: str | None = typer.Option(
+        None,
+        "--cc",
+        help="Override C compiler path (or set CSFARM_CC). Zero-edit local LLVM.",
+    ),
+    cxx: str | None = typer.Option(
+        None,
+        "--cxx",
+        help="Override C++ compiler path (or set CSFARM_CXX).",
+    ),
     runner: str | None = typer.Option(
         None, "--runner", help="host|docker|qemu-user|hw (default: host)."
     ),
@@ -113,16 +130,24 @@ def plan_run(
 ) -> None:
     """Dry-run: compose overlays → resolve options → write plan.json."""
     session = _session(config)
-    job = session.plan(
-        target,
-        toolchain_id=toolchain,
-        preset_name=flags,
-        extra_cflags=cflag,
-        extra_cxxflags=cxxflag,
-        runner=runner,
-        isa=isa,
-    )
-    console.print_json(json.dumps(job.as_dict(), indent=2))
+    try:
+        job = session.plan(
+            target,
+            toolchain_id=toolchain,
+            preset_name=flags,
+            extra_cflags=cflag,
+            extra_cxxflags=cxxflag,
+            runner=runner,
+            isa=isa,
+            backend=backend,
+            cc_override=cc,
+            cxx_override=cxx,
+        )
+    except BackendError as exc:
+        console.print(f"[red]UNAVAILABLE[/red]: {exc}")
+        raise typer.Exit(code=2) from exc
+    tc = session.toolchains.get(job.toolchain_id)
+    console.print_json(json.dumps(job.as_artifact_dict(session.root, tc), indent=2))
 
 
 @app.command("run")
@@ -130,8 +155,24 @@ def run_app(
     target: str = typer.Argument(..., help="type/name or type/name@version"),
     toolchain: str | None = typer.Option(None, "--toolchain", "-T"),
     flags: str | None = typer.Option(None, "--flags", "-F", help="Preset registry key."),
+    backend: str = typer.Option(
+        "cpu",
+        "--backend",
+        "-B",
+        help="Execution backend: cpu|hip|opencl|vulkan (concrete; not 'gpu').",
+    ),
     cflag: list[str] = typer.Option([], "--cflag"),
     cxxflag: list[str] = typer.Option([], "--cxxflag"),
+    cc: str | None = typer.Option(
+        None,
+        "--cc",
+        help="Override C compiler path (or set CSFARM_CC). Zero-edit local LLVM.",
+    ),
+    cxx: str | None = typer.Option(
+        None,
+        "--cxx",
+        help="Override C++ compiler path (or set CSFARM_CXX).",
+    ),
     runner: str | None = typer.Option(
         None, "--runner", help="host|docker|qemu-user|hw (default: host)."
     ),
@@ -142,18 +183,28 @@ def run_app(
 ) -> None:
     """Fetch → build → test → timed workload; write results/run/.../run.json + csperf.json."""
     session = _session(config)
-    job = session.run(
-        target,
-        toolchain_id=toolchain,
-        preset_name=flags,
-        extra_cflags=cflag,
-        extra_cxxflags=cxxflag,
-        skip_test=skip_test,
-        skip_perf=skip_perf,
-        runner=runner,
-        isa=isa,
-    )
-    console.print_json(json.dumps(job.as_dict(), indent=2))
+    try:
+        job = session.run(
+            target,
+            toolchain_id=toolchain,
+            preset_name=flags,
+            extra_cflags=cflag,
+            extra_cxxflags=cxxflag,
+            skip_test=skip_test,
+            skip_perf=skip_perf,
+            runner=runner,
+            isa=isa,
+            backend=backend,
+            cc_override=cc,
+            cxx_override=cxx,
+        )
+    except BackendError as exc:
+        console.print(f"[red]UNAVAILABLE[/red]: {exc}")
+        raise typer.Exit(code=2) from exc
+    tc = session.toolchains.get(job.toolchain_id)
+    console.print_json(json.dumps(job.as_artifact_dict(session.root, tc), indent=2))
+    if job.status == "unavailable":
+        raise typer.Exit(code=2)
     if not job.ok:
         raise typer.Exit(code=1)
 
@@ -245,27 +296,15 @@ def matrix_plan(
     type: str | None = typer.Option(None, "--type", "-t"),
     config: Path | None = typer.Option(None, "--config", "-c"),
 ) -> None:
-    """Emit matrix jobs: apps × toolchains.enabled × flag_presets."""
+    """Emit matrix jobs: apps × toolchains × flag_presets × backends (intersect)."""
     session = _session(config)
-    apps = session.catalog.iter_apps(type)
-    tc_ids = session.enabled_toolchains()
-    jobs = []
-    for ref in apps:
-        for tc in tc_ids:
-            for preset in session.defaults.matrix.flag_presets:
-                jobs.append(
-                    {
-                        "app": ref.id,
-                        "version": ref.identity.default_version,
-                        "toolchain": tc,
-                        "flags": preset,
-                    }
-                )
+    jobs = session.matrix_jobs(type)
     console.print_json(
         json.dumps(
             {
-                "toolchains": tc_ids,
+                "toolchains": session.enabled_toolchains(),
                 "flag_presets": session.defaults.matrix.flag_presets,
+                "backends": session.defaults.matrix.backends,
                 "jobs": jobs,
                 "count": len(jobs),
             },
@@ -274,11 +313,82 @@ def matrix_plan(
     )
 
 
+@app.command("validate-recipe")
+def validate_recipe_cmd(
+    target: str | None = typer.Argument(
+        None,
+        help="type/name[@ver]; omit with --tier1 to validate the trusted core.",
+    ),
+    tier1: bool = typer.Option(False, "--tier1", help="Validate all apps in configs/tier1.yaml."),
+    config: Path | None = typer.Option(None, "--config", "-c"),
+) -> None:
+    """Load recipe(s) via Pydantic; exit 1 on malformed definitions."""
+    from csfarm.tier1_guard import load_tier1
+
+    session = _session(config)
+    failures: list[str] = []
+    targets: list[str] = []
+    if tier1:
+        for entry in load_tier1(session.root / "configs" / "tier1.yaml")["apps"]:
+            targets.append(f"{entry['id']}@{entry['version']}")
+    elif target:
+        targets.append(target)
+    else:
+        console.print("Pass a target or --tier1")
+        raise typer.Exit(code=2)
+
+    for t in targets:
+        try:
+            app_ref, ver = session.catalog.parse_target(t)
+            version, recipe = app_ref.load_recipe(ver)
+            if not recipe.build.system:
+                failures.append(f"{t}: missing build.system")
+            if not recipe.source.url and (recipe.source.kind or "") != "local":
+                failures.append(f"{t}: missing source.url")
+            console.print(f"[green]ok[/green] {app_ref.id}@{version} ({recipe.build.system})")
+        except Exception as exc:  # noqa: BLE001 — surface any load error
+            failures.append(f"{t}: {exc}")
+            console.print(f"[red]fail[/red] {t}: {exc}")
+
+    # Soft JSON Schema check when jsonschema is installed (dev extra)
+    schema_path = _repo_root() / "schemas" / "recipe.schema.json"
+    if schema_path.is_file() and not failures:
+        try:
+            import jsonschema
+        except ImportError:
+            jsonschema = None  # type: ignore[assignment]
+        if jsonschema is not None:
+            schema = json.loads(schema_path.read_text(encoding="utf-8"))
+            for t in targets:
+                app_ref, ver = session.catalog.parse_target(t)
+                recipe_path = (
+                    app_ref.versions_dir()
+                    / (ver or app_ref.identity.default_version)
+                    / "recipe.json"
+                )
+                data = json.loads(recipe_path.read_text(encoding="utf-8"))
+                try:
+                    jsonschema.validate(instance=data, schema=schema)
+                except jsonschema.ValidationError as exc:
+                    failures.append(f"{t} schema: {exc.message}")
+                    console.print(f"[red]fail[/red] {t} schema: {exc.message}")
+
+    if failures:
+        raise typer.Exit(code=1)
+
+
 @app.command("doctor")
 def doctor_cmd(
     config: Path | None = typer.Option(None, "--config", "-c"),
+    require_gpu: str | None = typer.Option(
+        None,
+        "--require-gpu",
+        help="Probe backend readiness (hip|opencl|vulkan); exit 2 if not ok_for_run.",
+    ),
 ) -> None:
-    """Check host tools, catalog, and optional qemu/csperf."""
+    """Check host tools, catalog, and optional qemu/csperf/GPU readiness."""
+    from csfarm.readiness import probe_backend
+
     session = _session(config)
     checks = run_doctor(session.root)
     table = Table(title="csfarm doctor")
@@ -289,6 +399,15 @@ def doctor_cmd(
     for c in checks:
         table.add_row(c.name, "req" if c.required else "opt", "yes" if c.ok else "no", c.detail)
     console.print(table)
+    if require_gpu:
+        try:
+            report = probe_backend(require_gpu)
+        except BackendError as exc:
+            console.print(f"[red]UNAVAILABLE[/red]: {exc}")
+            raise typer.Exit(code=2) from exc
+        console.print_json(json.dumps(report.as_dict(), indent=2))
+        if not report.ok_for_run:
+            raise typer.Exit(code=2)
     if not doctor_ok(checks):
         raise typer.Exit(code=1)
 

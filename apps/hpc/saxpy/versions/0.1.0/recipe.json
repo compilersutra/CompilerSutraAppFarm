@@ -1,0 +1,76 @@
+{
+  "schema_version": 2,
+  "version": "0.1.0",
+  "source": {
+    "kind": "local",
+    "url": "tree",
+    "ref": ""
+  },
+  "build": {
+    "system": "cmake",
+    "args": [
+      "-DCMAKE_BUILD_TYPE=Release",
+      "-DENABLE_HIP=OFF"
+    ]
+  },
+  "test": {
+    "command": ["./build/saxpy", "--device", "cpu", "--n", "4096", "--check"],
+    "timeout_sec": 60
+  },
+  "perf": {
+    "csperf": {
+      "enabled": true,
+      "backend": "cpu",
+      "warmup_runs": 0,
+      "repeat_runs": 1,
+      "workload": ["./build/saxpy", "--device", "cpu", "--n", "1048576"]
+    }
+  },
+  "targets": {
+    "cpu": {
+      "build": {
+        "args": [
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DENABLE_HIP=OFF"
+        ]
+      },
+      "test": {
+        "command": ["./build/saxpy", "--device", "cpu", "--n", "4096", "--check"],
+        "timeout_sec": 60
+      },
+      "perf": {
+        "csperf": {
+          "enabled": true,
+          "backend": "cpu",
+          "workload": ["./build/saxpy", "--device", "cpu", "--n", "1048576"]
+        }
+      }
+    },
+    "hip": {
+      "requires": ["runtime:hip", "device:gpu"],
+      "build": {
+        "args": [
+          "-DCMAKE_BUILD_TYPE=Release",
+          "-DENABLE_HIP=ON",
+          "-DCMAKE_CXX_COMPILER=hipcc",
+          "-DCSFARM_HIP_ARCH=gfx1200"
+        ],
+        "env": {
+          "CXX": "hipcc",
+          "CMAKE_CXX_COMPILER": "hipcc"
+        }
+      },
+      "test": {
+        "command": ["./build/saxpy", "--device", "hip", "--n", "4096", "--check"],
+        "timeout_sec": 120
+      },
+      "perf": {
+        "csperf": {
+          "enabled": true,
+          "backend": "hip",
+          "workload": ["./build/saxpy", "--device", "hip", "--n", "1048576"]
+        }
+      }
+    }
+  }
+}

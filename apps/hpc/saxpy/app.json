@@ -1,0 +1,18 @@
+{
+  "id": "hpc/saxpy",
+  "type": "hpc",
+  "name": "saxpy",
+  "display_name": "SAXPY (CPU + HIP)",
+  "languages": ["c++", "hip"],
+  "build_systems": ["cmake"],
+  "default_version": "0.1.0",
+  "correctness": "functional",
+  "perf_backend": "cpu",
+  "backends": ["cpu", "hip"],
+  "description": "M1-09 dual-backend SAXPY — same app id, cpu and hip targets",
+  "flags": {
+    "cflags": [],
+    "cxxflags": [],
+    "ldflags": []
+  }
+}

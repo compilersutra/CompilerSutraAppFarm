@@ -19,6 +19,7 @@
       "--disable-debug",
       "--disable-ffplay",
       "--disable-ffprobe",
+      "--disable-x86asm",
       "--enable-filter=nullsrc,nullsink,anullsrc,anullsink",
       "--enable-encoder=rawvideo,pcm_s16le",
       "--enable-decoder=rawvideo,pcm_s16le",

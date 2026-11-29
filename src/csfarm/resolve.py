@@ -4,9 +4,17 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
+from csfarm.backends import (
+    BackendError,
+    declared_app_backends,
+    intersect_backends,
+    normalize_farm_backend,
+    resolve_recipe_for_backend,
+    target_requires,
+)
 from csfarm.catalog import AppRef, Catalog
 from csfarm.models import (
     CsperfConfig,
@@ -29,6 +37,13 @@ from csfarm.patterns import (
     Registry,
     StageStatus,
     default_plan_pipeline,
+)
+from csfarm.readiness import probe_backend
+from csfarm.run_artifact import (
+    UNAVAILABLE,
+    enrich_run_dict,
+    resolve_cc_overrides,
+    write_json_with_history,
 )
 from csfarm.runner_meta import resolve_runner_meta
 from csfarm.runners import default_run_pipeline
@@ -57,18 +72,39 @@ class ResolvedCompileJob:
     runner: str = "host"
     isa: str = "x86_64"
     emulated: bool = False
+    backend: str = "cpu"
+    requires: tuple[str, ...] = ()
+    status: str = "ok"  # ok | unavailable | failed
+    source: dict[str, object] = field(default_factory=dict)
+    source_checksum: str = UNAVAILABLE
+    measurement_type: str = "correctness"
 
     def as_dict(self) -> dict[str, object]:
         return {
             "mode": self.mode,
             "ok": self.ok,
+            "status": self.status,
             "app_id": self.app_id,
             "version": self.version,
             "toolchain_id": self.toolchain_id,
             "preset": self.preset,
+            "backend": self.backend,
+            "requires": list(self.requires),
             "runner": self.runner,
             "isa": self.isa,
             "emulated": self.emulated,
+            "identity": {
+                "app_id": self.app_id,
+                "version": self.version,
+                "toolchain": self.toolchain_id,
+                "flags": self.preset or "default",
+                "backend": self.backend,
+            },
+            "environment": {
+                "runner": self.runner,
+                "isa": self.isa,
+                "emulated": self.emulated,
+            },
             "compiler": {
                 "cc": self.compiler.cc,
                 "cxx": self.compiler.cxx,
@@ -87,6 +123,17 @@ class ResolvedCompileJob:
             "csperf_command": self.csperf_command,
             "result_dir": self.result_dir,
         }
+
+    def as_artifact_dict(self, root: Path, toolchain: Toolchain) -> dict[str, object]:
+        """Full run/plan JSON including schema_version 2 provenance."""
+        return enrich_run_dict(
+            self.as_dict(),
+            root=root,
+            toolchain=toolchain,
+            source=self.source or None,
+            source_checksum=self.source_checksum,
+            measurement_type=self.measurement_type,
+        )
 
 
 class FarmSession:
@@ -168,6 +215,8 @@ class FarmSession:
         extra_cflags: list[str] | None = None,
         extra_cxxflags: list[str] | None = None,
         extra_ldflags: list[str] | None = None,
+        cc_override: str | None = None,
+        cxx_override: str | None = None,
     ) -> tuple[CompilerOptions, list[FlagOverlay]]:
         """Build CompilerOptions via OverlayComposer (LLVM option specificity)."""
         cc_cfg = self.defaults.compiler
@@ -209,7 +258,7 @@ class FarmSession:
             FlagOverlay(kind=OverlayKind.TYPE, key=app.type, flags=flagset_to_options(type_fs))
         )
 
-        # 4) FARM_APP
+        # 5) FARM_APP
         farm_fs = cc_cfg.apps.get(app.id, FlagSet())
         composer.add(
             FlagOverlay(
@@ -219,7 +268,7 @@ class FarmSession:
             )
         )
 
-        # 5) APP_JSON
+        # 6) APP_JSON
         composer.add(
             FlagOverlay(
                 kind=OverlayKind.APP_JSON,
@@ -228,7 +277,7 @@ class FarmSession:
             )
         )
 
-        # 6) RECIPE
+        # 7) RECIPE
         composer.add(
             FlagOverlay(
                 kind=OverlayKind.RECIPE,
@@ -241,7 +290,7 @@ class FarmSession:
             )
         )
 
-        # 7) CLI
+        # 8) CLI flags
         composer.add(
             FlagOverlay(
                 kind=OverlayKind.CLI,
@@ -257,6 +306,12 @@ class FarmSession:
         cc = cc.replace("${CC}", toolchain.resolved_cc()).replace("${CXX}", toolchain.resolved_cxx())
         cxx = cxx.replace("${CC}", toolchain.resolved_cc()).replace("${CXX}", toolchain.resolved_cxx())
 
+        ov_cc, ov_cxx = resolve_cc_overrides(cc_override, cxx_override)
+        if ov_cc:
+            cc = ov_cc
+        if ov_cxx:
+            cxx = ov_cxx
+
         opts = CompilerOptions(
             cc=cc,
             cxx=cxx,
@@ -264,6 +319,14 @@ class FarmSession:
             env=tuple(sorted(toolchain.env.items())),
         )
         return opts, applied
+
+    @staticmethod
+    def _source_meta(recipe: Recipe) -> dict[str, object]:
+        return {
+            "kind": recipe.source.kind or UNAVAILABLE,
+            "url": recipe.source.url or UNAVAILABLE,
+            "ref": recipe.source.ref or "",
+        }
 
     def compose_csperf(self, recipe: Recipe, farm: CsperfConfig | None = None) -> CsperfOptions:
         farm_cs = farm or self.defaults.csperf
@@ -307,12 +370,27 @@ class FarmSession:
         runner: str | None = None,
         isa: str | None = None,
         emulated: bool | None = None,
+        backend: str | None = None,
+        cc_override: str | None = None,
+        cxx_override: str | None = None,
     ) -> ResolvedCompileJob:
         app, ver = self.catalog.parse_target(target)
-        version, recipe = app.load_recipe(ver)
+        version, raw_recipe = app.load_recipe(ver)
         tid = toolchain_id or self.defaults.toolchains.default
         toolchain = self.toolchains.get(tid)
         run_meta = resolve_runner_meta(runner=runner, isa=isa, emulated=emulated)
+        be = normalize_farm_backend(backend)
+        app_bes = declared_app_backends(
+            list(app.identity.backends), perf_backend=app.identity.perf_backend
+        )
+        if be not in app_bes and app.identity.backends:
+            raise BackendError(
+                f"backend {be!r} not declared in app.backends {app_bes} — NOT_APPLICABLE"
+            )
+        try:
+            recipe = resolve_recipe_for_backend(raw_recipe, be)
+        except BackendError:
+            raise
 
         compiler, overlays = self.compose_flags(
             app=app,
@@ -321,6 +399,8 @@ class FarmSession:
             preset_name=preset_name,
             extra_cflags=extra_cflags,
             extra_cxxflags=extra_cxxflags,
+            cc_override=cc_override,
+            cxx_override=cxx_override,
         )
         csperf = self.compose_csperf(recipe)
 
@@ -333,6 +413,8 @@ class FarmSession:
             / version
             / tid
             / (preset_name or "default")
+            / be
+            / run_meta[0]
         )
 
         ctx = JobContext(
@@ -374,12 +456,16 @@ class FarmSession:
             runner=run_meta[0],
             isa=run_meta[1],
             emulated=run_meta[2],
+            backend=be,
+            requires=tuple(target_requires(raw_recipe, be)),
+            source=self._source_meta(recipe),
+            measurement_type="plan",
         )
 
         # Persist plan artifacts (plan does NOT run csperf — no csperf.json yet)
         out = Path(result_dir)
         out.mkdir(parents=True, exist_ok=True)
-        (out / "plan.json").write_text(json.dumps(job.as_dict(), indent=2) + "\n", encoding="utf-8")
+        write_json_with_history(out / "plan.json", job.as_artifact_dict(self.root, toolchain))
         (out / "README.md").write_text(
             "\n".join(
                 [
@@ -387,6 +473,8 @@ class FarmSession:
                     "",
                     f"- toolchain: `{tid}`",
                     f"- preset: `{preset_name or 'default'}`",
+                    f"- backend: `{be}`",
+                    f"- runner: `{run_meta[0]}`",
                     "",
                     "## Files",
                     "",
@@ -421,14 +509,26 @@ class FarmSession:
         runner: str | None = None,
         isa: str | None = None,
         emulated: bool | None = None,
+        backend: str | None = None,
+        cc_override: str | None = None,
+        cxx_override: str | None = None,
     ) -> ResolvedCompileJob:
         """Fetch → build → test → timed workload (real execution pipeline)."""
         app, ver = self.catalog.parse_target(target)
-        version, recipe = app.load_recipe(ver)
+        version, raw_recipe = app.load_recipe(ver)
         tid = toolchain_id or self.defaults.toolchains.default
         toolchain = self.toolchains.get(tid)
         preset = preset_name or "default"
         run_meta = resolve_runner_meta(runner=runner, isa=isa, emulated=emulated)
+        be = normalize_farm_backend(backend)
+        app_bes = declared_app_backends(
+            list(app.identity.backends), perf_backend=app.identity.perf_backend
+        )
+        if be not in app_bes and app.identity.backends:
+            raise BackendError(
+                f"backend {be!r} not declared in app.backends {app_bes} — NOT_APPLICABLE"
+            )
+        recipe = resolve_recipe_for_backend(raw_recipe, be)
 
         compiler, overlays = self.compose_flags(
             app=app,
@@ -437,6 +537,8 @@ class FarmSession:
             preset_name=preset_name,
             extra_cflags=extra_cflags,
             extra_cxxflags=extra_cxxflags,
+            cc_override=cc_override,
+            cxx_override=cxx_override,
         )
         csperf = self.compose_csperf(recipe)
 
@@ -449,6 +551,8 @@ class FarmSession:
             / version
             / tid
             / preset
+            / be
+            / run_meta[0]
         )
         source_dir = (
             self.root
@@ -458,17 +562,68 @@ class FarmSession:
             / app.name
             / version
         )
+        # Fingerprint includes backend only when target build overrides differ — P0:
+        # isolate by backend path segment to avoid concurrent cpu/hip races.
         build_dir = (
             self.root
             / self.defaults.farm.work_root
             / tid
             / preset
+            / be
             / app.type
             / app.name
             / version
         )
 
         result_dir.mkdir(parents=True, exist_ok=True)
+        ready = probe_backend(be)
+        (result_dir / "readiness.json").write_text(
+            json.dumps(ready.as_dict(), indent=2) + "\n", encoding="utf-8"
+        )
+        source_meta = self._source_meta(recipe)
+        if be != "cpu" and not ready.ok_for_run:
+            # UNAVAILABLE — never fall back to CPU execution under a GPU label.
+            overlay_dicts = [
+                {
+                    "kind": o.kind.value,
+                    "key": o.key,
+                    "replace_base": o.replace_base,
+                    "flags": o.flags.as_dict(),
+                }
+                for o in overlays
+            ]
+            job = ResolvedCompileJob(
+                app_id=app.id,
+                version=version,
+                toolchain_id=tid,
+                preset=preset_name,
+                compiler=compiler,
+                csperf=csperf,
+                overlays=overlay_dicts,
+                pipeline_results=[
+                    {
+                        "name": "readiness",
+                        "status": "unavailable",
+                        "detail": json.dumps(ready.as_dict()),
+                    }
+                ],
+                csperf_command=None,
+                result_dir=str(result_dir),
+                mode="run",
+                ok=False,
+                runner=run_meta[0],
+                isa=run_meta[1],
+                emulated=ready.emulated_only or run_meta[2],
+                backend=be,
+                requires=tuple(target_requires(raw_recipe, be)),
+                status="unavailable",
+                source=source_meta,
+                measurement_type="correctness",
+            )
+            write_json_with_history(
+                result_dir / "run.json", job.as_artifact_dict(self.root, toolchain)
+            )
+            return job
 
         ctx = JobContext(
             app_id=app.id,
@@ -481,6 +636,7 @@ class FarmSession:
         ctx.extras.update(
             {
                 "recipe": recipe,
+                "recipe_dir": str(app.versions_dir() / version),
                 "source_dir": str(source_dir),
                 "build_dir": str(build_dir),
                 "skip_test": skip_test,
@@ -488,6 +644,8 @@ class FarmSession:
                 "runner": run_meta[0],
                 "isa": run_meta[1],
                 "emulated": run_meta[2],
+                "backend": be,
+                "requires": target_requires(raw_recipe, be),
             }
         )
 
@@ -509,6 +667,7 @@ class FarmSession:
             for r in ctx.results
         ]
         cmd = ctx.extras.get("csperf_command")
+        checksum = ctx.extras.get("source_checksum")
         job = ResolvedCompileJob(
             app_id=app.id,
             version=version,
@@ -525,8 +684,40 @@ class FarmSession:
             runner=run_meta[0],
             isa=run_meta[1],
             emulated=run_meta[2],
+            backend=be,
+            requires=tuple(target_requires(raw_recipe, be)),
+            status="ok" if ok else "failed",
+            source=source_meta,
+            source_checksum=str(checksum) if checksum else UNAVAILABLE,
+            measurement_type="correctness",
         )
-        (result_dir / "run.json").write_text(
-            json.dumps(job.as_dict(), indent=2) + "\n", encoding="utf-8"
+        write_json_with_history(
+            result_dir / "run.json", job.as_artifact_dict(self.root, toolchain)
         )
         return job
+
+    def matrix_jobs(self, type_name: str | None = None) -> list[dict[str, object]]:
+        """Expand apps × toolchains × flag_presets × backends (intersect app capability)."""
+        apps = self.catalog.iter_apps(type_name)
+        tc_ids = self.enabled_toolchains()
+        matrix_bes = [
+            normalize_farm_backend(b) for b in (self.defaults.matrix.backends or ["cpu"])
+        ]
+        jobs: list[dict[str, object]] = []
+        for ref in apps:
+            app_bes = declared_app_backends(
+                list(ref.identity.backends), perf_backend=ref.identity.perf_backend
+            )
+            for be in intersect_backends(app_bes, matrix_bes):
+                for tc in tc_ids:
+                    for preset in self.defaults.matrix.flag_presets:
+                        jobs.append(
+                            {
+                                "app": ref.id,
+                                "version": ref.identity.default_version,
+                                "toolchain": tc,
+                                "flags": preset,
+                                "backend": be,
+                            }
+                        )
+        return jobs

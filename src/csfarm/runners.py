@@ -85,7 +85,16 @@ def _with_tool_path(env: dict[str, str]) -> dict[str, str]:
         for candidate in (venv_bin, str(repo_tools_bin)):
             if candidate and Path(candidate).is_dir():
                 bits.append(candidate)
-        path = out.get("PATH", os.environ.get("PATH", ""))
+        host_path = os.environ.get("PATH", "")
+        path = out.get("PATH", host_path)
+        # Toolchain YAML may set PATH to a wrap dir only — keep host PATH so
+        # configure/make still see /usr/bin (CC stays an absolute wrapper).
+        if host_path:
+            path_parts = [p for p in path.split(":") if p]
+            for p in host_path.split(":"):
+                if p and p not in path_parts:
+                    path_parts.append(p)
+            path = ":".join(path_parts)
         for b in reversed(bits):
             if b not in path.split(":"):
                 path = f"{b}:{path}"
@@ -185,9 +194,34 @@ class FetchStage(Stage):
         is_archive = kind == "archive" or any(url.rstrip("/").endswith(ext) for ext in archive_exts)
 
         try:
+            if kind == "local":
+                # url is a path relative to the version directory (recipe.json sibling).
+                recipe_dir = Path(str(ctx.extras.get("recipe_dir") or ""))
+                if not recipe_dir.is_dir():
+                    return StageResult(self.name, StageStatus.FAILED, "local source needs recipe_dir")
+                src = (recipe_dir / url).resolve()
+                if not src.is_dir():
+                    return StageResult(self.name, StageStatus.FAILED, f"local source missing: {src}")
+                if source_dir.exists():
+                    shutil.rmtree(source_dir)
+                shutil.copytree(src, source_dir)
+                ctx.work_dir = str(source_dir)
+                ctx.extras["src_dir"] = str(source_dir)
+                return StageResult(
+                    self.name,
+                    StageStatus.OK,
+                    detail=f"local {src} → {source_dir}",
+                    artifacts={"src_dir": str(source_dir)},
+                )
+
             if is_archive:
+                from csfarm.run_artifact import sha256_file
+
                 marker = source_dir / ".csfarm_archive_url"
+                sha_marker = source_dir / ".csfarm_archive_sha256"
                 if source_dir.exists() and marker.is_file() and marker.read_text(encoding="utf-8").strip() == url:
+                    if sha_marker.is_file():
+                        ctx.extras["source_checksum"] = sha_marker.read_text(encoding="utf-8").strip()
                     ctx.work_dir = str(source_dir)
                     ctx.extras["src_dir"] = str(source_dir)
                     return StageResult(
@@ -205,6 +239,7 @@ class FetchStage(Stage):
                 )
                 if proc.returncode != 0:
                     return StageResult(self.name, StageStatus.FAILED, f"download failed: {proc.stderr[-400:]}")
+                digest = sha256_file(archive)
                 extract_dir = source_dir.parent / f"{source_dir.name}.extract"
                 if extract_dir.exists():
                     shutil.rmtree(extract_dir)
@@ -236,7 +271,10 @@ class FetchStage(Stage):
                     extract_dir.rename(source_dir)
                 marker = source_dir / ".csfarm_archive_url"
                 marker.write_text(url + "\n", encoding="utf-8")
+                sha_marker = source_dir / ".csfarm_archive_sha256"
+                sha_marker.write_text(digest + "\n", encoding="utf-8")
                 archive.unlink(missing_ok=True)
+                ctx.extras["source_checksum"] = digest
                 ctx.work_dir = str(source_dir)
                 ctx.extras["src_dir"] = str(source_dir)
                 return StageResult(
@@ -376,6 +414,13 @@ class BuildStage(Stage):
                 symlinks=True,
             )
             ctx.extras["build_src"] = str(build_root)
+            # Target/recipe build.env overlays (e.g. CXX=hipcc for HIP cells).
+            if recipe.build.env:
+                env.update(recipe.build.env)
+                if "CC" in recipe.build.env:
+                    env["CMAKE_C_COMPILER"] = recipe.build.env["CC"]
+                if "CXX" in recipe.build.env:
+                    env["CMAKE_CXX_COMPILER"] = recipe.build.env["CXX"]
 
             # App-specific prep hooks via recipe id in extras
             app_id = ctx.app_id
