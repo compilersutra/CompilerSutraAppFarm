@@ -19,12 +19,14 @@ from csfarm.reports import (
     write_dashboard,
 )
 from csfarm.resolve import FarmSession
+from csfarm.stack.cli import stack_app
 
 app = typer.Typer(
     name="csfarm",
     help="CompilerSutra AppFarm — LLVM/PyTorch-style registries, overlays, pipeline.",
     no_args_is_help=True,
 )
+app.add_typer(stack_app, name="stack")
 console = Console()
 
 

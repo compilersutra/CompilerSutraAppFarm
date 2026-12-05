@@ -71,6 +71,48 @@ def _jobs() -> str:
     return str(max(1, (os.cpu_count() or 2)))
 
 
+def _prepend_path_var(env: dict[str, str], key: str, value: str) -> None:
+    if not value:
+        return
+    cur = env.get(key, os.environ.get(key, ""))
+    parts = [p for p in cur.split(":") if p]
+    if value not in parts:
+        env[key] = f"{value}:{cur}" if cur else value
+
+
+def _merge_env_overlay(env: dict[str, str], overlay: dict[str, object]) -> dict[str, str]:
+    """Merge a stack prefix overlay dict into env."""
+    out = dict(env)
+    for key, val in overlay.items():
+        k, v = str(key), str(val)
+        if k in {
+            "PKG_CONFIG_PATH",
+            "CMAKE_PREFIX_PATH",
+            "CPATH",
+            "C_INCLUDE_PATH",
+            "CPLUS_INCLUDE_PATH",
+            "LIBRARY_PATH",
+            "LD_LIBRARY_PATH",
+            "PATH",
+        }:
+            _prepend_path_var(out, k, v)
+        elif k in {"CPPFLAGS", "LDFLAGS", "CFLAGS", "CXXFLAGS"}:
+            # Append so selected compiler flags stay first / intact.
+            prev = out.get(k, "")
+            out[k] = f"{prev} {v}".strip() if prev else v
+        else:
+            out[k] = v
+    return out
+
+
+def _apply_stack_prefix_env(env: dict[str, str], ctx: JobContext) -> dict[str, str]:
+    """Merge StackFarm isolated-prefix env (PKG_CONFIG / -L/-I / rpath lookup)."""
+    raw = ctx.extras.get("stack_prefix_env")
+    if not isinstance(raw, dict):
+        return env
+    return _merge_env_overlay(env, raw)
+
+
 def _with_tool_path(env: dict[str, str]) -> dict[str, str]:
     """Prefer project venv tools (meson, ninja) and local tools/ (nasm, libtirpc) on PATH."""
     out = dict(env)
@@ -110,6 +152,13 @@ def _with_tool_path(env: dict[str, str]) -> dict[str, str]:
     except Exception:  # noqa: BLE001
         pass
     return out
+
+
+def _build_args(recipe: Recipe, ctx: JobContext) -> list[str]:
+    override = ctx.extras.get("build_args_override")
+    if isinstance(override, list):
+        return [str(x) for x in override]
+    return list(recipe.build.args)
 
 
 def _ensure_configure(build_root: Path, env: dict[str, str], log: Path) -> str | None:
@@ -385,7 +434,8 @@ class BuildStage(Stage):
         recipe: Recipe = ctx.extras["recipe"]  # type: ignore[assignment]
         src = Path(str(ctx.extras["src_dir"]))
         build_root = Path(str(ctx.extras["build_dir"]))
-        env = _with_tool_path(dict(ctx.compiler.env_map()))
+        env = _apply_stack_prefix_env(_with_tool_path(dict(ctx.compiler.env_map())), ctx)
+        build_args = _build_args(recipe, ctx)
         # Help tools find compilers
         env.setdefault("CMAKE_C_COMPILER", env["CC"])
         env.setdefault("CMAKE_CXX_COMPILER", env["CXX"])
@@ -444,7 +494,8 @@ class BuildStage(Stage):
                     return StageResult(self.name, StageStatus.FAILED, err)
                 # Prefer clang/gcc via env; some projects want CC= explicitly in configure
                 conf_env = dict(env)
-                args = _expand(["./configure", *recipe.build.args], conf_env)
+                args = _expand(["./configure", *build_args], conf_env)
+                ctx.extras["effective_configure_args"] = args
                 proc = _run(args, cwd=build_root, env=conf_env, timeout=900, log_path=log)
                 if proc.returncode != 0:
                     return StageResult(self.name, StageStatus.FAILED, f"configure failed: {proc.stderr[-500:]}")
@@ -457,7 +508,7 @@ class BuildStage(Stage):
                     [
                         "make",
                         f"-j{_jobs()}",
-                        *recipe.build.args,
+                        *build_args,
                         f"CC={env['CC']}",
                         f"CXX={env['CXX']}",
                         f"CFLAGS={env['CFLAGS']}",
@@ -482,8 +533,13 @@ class BuildStage(Stage):
                     f"-DCMAKE_C_FLAGS={env['CFLAGS']}",
                     f"-DCMAKE_CXX_FLAGS={env['CXXFLAGS']}",
                     "-DCMAKE_BUILD_TYPE=Release",
-                    *_expand(recipe.build.args, env),
+                    *_expand(build_args, env),
                 ]
+                prefix = ctx.extras.get("stack_prefix")
+                if isinstance(prefix, str) and prefix and not any(
+                    str(a).startswith("-DCMAKE_INSTALL_PREFIX=") for a in cmake_args
+                ):
+                    cmake_args.append(f"-DCMAKE_INSTALL_PREFIX={prefix}")
                 proc = _run(cmake_args, cwd=build_root, env=env, timeout=900, log_path=log)
                 if proc.returncode != 0:
                     return StageResult(
@@ -524,7 +580,13 @@ class BuildStage(Stage):
                     return StageResult(self.name, StageStatus.FAILED, f"meson compile failed: {proc.stderr[-500:]}")
 
             elif system == "custom":
-                for cmd in recipe.build.commands:
+                override_cmds = ctx.extras.get("build_commands_override")
+                commands: list[list[str]]
+                if isinstance(override_cmds, list) and override_cmds:
+                    commands = [[str(x) for x in cmd] for cmd in override_cmds if isinstance(cmd, list)]
+                else:
+                    commands = list(recipe.build.commands)
+                for cmd in commands:
                     args = _expand(cmd, env)
                     proc = _run(args, cwd=build_root, env=env, timeout=7200, log_path=log)
                     if proc.returncode != 0:
@@ -549,7 +611,10 @@ class BuildStage(Stage):
 
 
 def _run_env(ctx: JobContext) -> dict[str, str]:
-    env = _with_tool_path(dict(ctx.compiler.env_map()))
+    env = _apply_stack_prefix_env(_with_tool_path(dict(ctx.compiler.env_map())), ctx)
+    runtime = ctx.extras.get("stack_prefix_runtime_env")
+    if isinstance(runtime, dict):
+        env = _merge_env_overlay(env, runtime)
     extra = ctx.extras.get("run_env")
     if isinstance(extra, dict):
         env.update({str(k): str(v) for k, v in extra.items()})
@@ -564,6 +629,119 @@ def _run_env(ctx: JobContext) -> dict[str, str]:
     ]
     env["PATH"] = ":".join(path_bits)
     return env
+
+
+class InstallStage(Stage):
+    """Install a built component into StackFarm's isolated prefix (opt-in via extras)."""
+
+    name = "install"
+
+    def run(self, ctx: JobContext) -> StageResult:
+        if not ctx.extras.get("stack_install"):
+            return StageResult(self.name, StageStatus.SKIPPED, "stack_install not requested")
+        prefix_raw = ctx.extras.get("stack_prefix")
+        if not isinstance(prefix_raw, str) or not prefix_raw:
+            return StageResult(self.name, StageStatus.FAILED, "stack_prefix missing for install")
+        prefix = Path(prefix_raw)
+        prefix.mkdir(parents=True, exist_ok=True)
+        recipe: Recipe = ctx.extras["recipe"]  # type: ignore[assignment]
+        build_root = Path(str(ctx.extras.get("build_src") or ctx.extras["build_dir"]))
+        env = _apply_stack_prefix_env(_with_tool_path(dict(ctx.compiler.env_map())), ctx)
+        log = Path(ctx.result_dir) / "logs" / "install.log"
+        system = recipe.build.system
+        try:
+            if system == "configure" or system == "make":
+                proc = _run(
+                    ["make", "install", f"prefix={prefix}"],
+                    cwd=build_root,
+                    env=env,
+                    timeout=1800,
+                    log_path=log,
+                )
+                if proc.returncode != 0:
+                    # Some trees use DESTDIR-style; retry with PREFIX=
+                    proc = _run(
+                        ["make", "install", f"PREFIX={prefix}"],
+                        cwd=build_root,
+                        env=env,
+                        timeout=1800,
+                        log_path=log,
+                    )
+                if proc.returncode != 0:
+                    return StageResult(
+                        self.name,
+                        StageStatus.FAILED,
+                        f"make install failed: {proc.stderr[-500:]}",
+                    )
+            elif system == "cmake":
+                bdir = build_root / "build"
+                proc = _run(
+                    ["cmake", "--install", str(bdir), "--prefix", str(prefix)],
+                    cwd=build_root,
+                    env=env,
+                    timeout=1800,
+                    log_path=log,
+                )
+                if proc.returncode != 0:
+                    return StageResult(
+                        self.name,
+                        StageStatus.FAILED,
+                        f"cmake --install failed: {proc.stderr[-500:]}",
+                    )
+            elif system == "meson":
+                proc = _run(
+                    ["meson", "install", "-C", "build", "--destdir", str(prefix)],
+                    cwd=build_root,
+                    env=env,
+                    timeout=1800,
+                    log_path=log,
+                )
+                if proc.returncode != 0:
+                    return StageResult(
+                        self.name,
+                        StageStatus.FAILED,
+                        f"meson install failed: {proc.stderr[-500:]}",
+                    )
+            elif system == "custom":
+                # OpenSSL and similar: prefer install_sw (libs/headers) then install.
+                install_override = ctx.extras.get("stack_install_commands")
+                candidates: list[list[str]]
+                if isinstance(install_override, list) and install_override:
+                    candidates = [[str(x) for x in cmd] for cmd in install_override if isinstance(cmd, list)]
+                else:
+                    candidates = [
+                        ["make", "install_sw"],
+                        ["make", "install"],
+                    ]
+                proc = None
+                for cmd in candidates:
+                    proc = _run(cmd, cwd=build_root, env=env, timeout=1800, log_path=log)
+                    if proc.returncode == 0:
+                        break
+                if proc is None or proc.returncode != 0:
+                    detail = proc.stderr[-500:] if proc else "no install command"
+                    return StageResult(
+                        self.name,
+                        StageStatus.FAILED,
+                        f"custom install failed: {detail}",
+                    )
+            else:
+                return StageResult(
+                    self.name,
+                    StageStatus.FAILED,
+                    f"install not supported for build system {system!r}",
+                )
+            ctx.extras["installed_prefix"] = str(prefix)
+            return StageResult(
+                self.name,
+                StageStatus.OK,
+                f"installed → {prefix}",
+                artifacts={"prefix": str(prefix)},
+            )
+        except subprocess.TimeoutExpired:
+            return StageResult(self.name, StageStatus.FAILED, "install timed out")
+        except OSError as exc:
+            return StageResult(self.name, StageStatus.FAILED, str(exc))
 
 
 def _try_commands(commands: list[list[str]], cwd: Path, env: dict[str, str], timeout: int, log: Path):
@@ -741,3 +919,12 @@ def default_run_pipeline() -> Pipeline:
             PerfStage(),
         ]
     )
+
+
+def stack_component_pipeline(*, install: bool) -> Pipeline:
+    """StackFarm component pipeline: optional install into isolated prefix; no parallel."""
+    stages: list[Stage] = [ResolveFlagsStage(), FetchStage(), BuildStage()]
+    if install:
+        stages.append(InstallStage())
+    stages.extend([TestStage(), PerfStage()])
+    return Pipeline(stages)

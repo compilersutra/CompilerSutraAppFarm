@@ -3,6 +3,7 @@
 | Doc | Topic |
 |-----|--------|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Overlays, registries, pipeline |
+| [STACKFARM.md](STACKFARM.md) | StackFarm: whole-closure rebuild under one toolchain/flags |
 | [DESIGN-CPU-GPU-MATRIX.md](DESIGN-CPU-GPU-MATRIX.md) | Same app × CPU/GPU backend matrix (normative) |
 | [milestones/M1-CPU-GPU-MATRIX.md](milestones/M1-CPU-GPU-MATRIX.md) | M1 milestone tracker (contracts → first HIP E2E) |
 | [VISION.md](VISION.md) | What AppFarm is / is not |

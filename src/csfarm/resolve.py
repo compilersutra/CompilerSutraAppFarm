@@ -322,9 +322,18 @@ class FarmSession:
 
     @staticmethod
     def _source_meta(recipe: Recipe) -> dict[str, object]:
+        kind = recipe.source.kind
+        url = recipe.source.url or ""
+        if not kind:
+            if url.endswith(".git") or "github.com" in url or "gitlab.com" in url:
+                kind = "git"
+            elif any(url.endswith(ext) for ext in (".tar.gz", ".tgz", ".tar.xz", ".zip", ".tar.bz2")):
+                kind = "archive"
+            else:
+                kind = UNAVAILABLE
         return {
-            "kind": recipe.source.kind or UNAVAILABLE,
-            "url": recipe.source.url or UNAVAILABLE,
+            "kind": kind,
+            "url": url or UNAVAILABLE,
             "ref": recipe.source.ref or "",
         }
 
@@ -512,6 +521,9 @@ class FarmSession:
         backend: str | None = None,
         cc_override: str | None = None,
         cxx_override: str | None = None,
+        build_dir: Path | None = None,
+        result_dir: Path | None = None,
+        ctx_extras: dict[str, object] | None = None,
     ) -> ResolvedCompileJob:
         """Fetch → build → test → timed workload (real execution pipeline)."""
         app, ver = self.catalog.parse_target(target)
@@ -542,7 +554,7 @@ class FarmSession:
         )
         csperf = self.compose_csperf(recipe)
 
-        result_dir = (
+        result_dir = result_dir or (
             self.root
             / self.defaults.farm.results_root
             / "run"
@@ -564,7 +576,7 @@ class FarmSession:
         )
         # Fingerprint includes backend only when target build overrides differ — P0:
         # isolate by backend path segment to avoid concurrent cpu/hip races.
-        build_dir = (
+        build_dir = build_dir or (
             self.root
             / self.defaults.farm.work_root
             / tid
@@ -648,6 +660,8 @@ class FarmSession:
                 "requires": target_requires(raw_recipe, be),
             }
         )
+        if ctx_extras:
+            ctx.extras.update(ctx_extras)
 
         pipe = pipeline or default_run_pipeline()
         pipe.run(ctx)
