@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://compilersutra.com/schemas/appfarm/run.schema.json",
+  "title": "CompilerSutraAppFarm run.json / plan.json artifact",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "appfarm_version",
+    "timestamp",
+    "mode",
+    "ok",
+    "status",
+    "app_id",
+    "version",
+    "toolchain_id",
+    "backend",
+    "runner",
+    "isa",
+    "emulated",
+    "measurement_type",
+    "compiler",
+    "pipeline_results",
+    "stages",
+    "host"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer", "minimum": 2 },
+    "appfarm_version": { "type": "string", "minLength": 1 },
+    "timestamp": { "type": "string", "minLength": 1 },
+    "farm_git_sha": { "type": "string" },
+    "mode": { "type": "string", "enum": ["plan", "run"] },
+    "ok": { "type": "boolean" },
+    "status": { "type": "string" },
+    "app_id": { "type": "string" },
+    "version": { "type": "string" },
+    "toolchain_id": { "type": "string" },
+    "preset": { "type": ["string", "null"] },
+    "backend": { "type": "string" },
+    "requires": { "type": "array", "items": { "type": "string" } },
+    "runner": { "type": "string" },
+    "isa": { "type": "string" },
+    "emulated": { "type": "boolean" },
+    "runner_detail": { "type": "string" },
+    "measurement_type": { "type": "string" },
+    "source": {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string" },
+        "url": { "type": "string" },
+        "ref": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "source_checksum": { "type": "string" },
+    "host": {
+      "type": "object",
+      "required": ["os", "machine", "python"],
+      "properties": {
+        "os": { "type": "string" },
+        "machine": { "type": "string" },
+        "python": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "stages": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "compiler": {
+      "type": "object",
+      "required": ["cc", "cxx", "flags"],
+      "properties": {
+        "cc": { "type": "string" },
+        "cxx": { "type": "string" },
+        "version": { "type": "string" },
+        "flags": { "type": "object" },
+        "env": { "type": "object" }
+      },
+      "additionalProperties": true
+    },
+    "identity": { "type": "object" },
+    "environment": { "type": "object" },
+    "csperf": { "type": "object" },
+    "overlays": { "type": "array" },
+    "pipeline_results": { "type": "array" },
+    "csperf_command": { "type": ["array", "null"] },
+    "result_dir": { "type": "string" }
+  },
+  "additionalProperties": true
+}

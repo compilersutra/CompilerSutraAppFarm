@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://compilersutra.com/schemas/appfarm/stack.schema.json",
+  "title": "CompilerSutra AppFarm StackFarm dependency manifest",
+  "type": "object",
+  "required": ["schema_version", "application", "version", "closure", "dependencies", "application_dependencies"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "application": { "type": "string", "minLength": 1, "description": "Farm app id type/name" },
+    "version": { "type": "string", "minLength": 1 },
+    "status": {
+      "type": "string",
+      "enum": ["draft", "reviewed", "certified"],
+      "description": "draft = generated candidate; certified = human-reviewed reproducibility contract"
+    },
+    "closure": {
+      "type": "object",
+      "required": ["policy"],
+      "additionalProperties": false,
+      "properties": {
+        "policy": { "type": "string", "enum": ["strict", "allowlisted"] },
+        "allow_system_dependencies": { "type": "boolean", "default": false },
+        "system_allowlist": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Only when policy=allowlisted (e.g. libc, libpthread)"
+        }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/dependency" }
+    },
+    "application_dependencies": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Names of direct deps the app links against"
+    },
+    "application_build": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "build_system": {
+          "type": "string",
+          "enum": ["cmake", "configure", "make", "meson", "custom"]
+        },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "catalog_ref": {
+          "type": "string",
+          "description": "Optional type/name@version pointing at existing recipe"
+        }
+      }
+    },
+    "notes": { "type": "string" }
+  },
+  "$defs": {
+    "dependency": {
+      "type": "object",
+      "required": ["name", "version", "role"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "role": {
+          "type": "string",
+          "enum": ["target_lib", "host_tool"],
+          "description": "host_tool stays native when cross-compiling"
+        },
+        "catalog_ref": {
+          "type": "string",
+          "description": "Reuse apps/<type>/<name>@<ver> when present"
+        },
+        "source": {
+          "type": "object",
+          "required": ["url"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "type": "string", "enum": ["git", "archive"] },
+            "url": { "type": "string" },
+            "ref": { "type": "string" },
+            "sha256": { "type": "string" }
+          }
+        },
+        "build_system": {
+          "type": "string",
+          "enum": ["cmake", "configure", "make", "meson", "custom"]
+        },
+        "build_options": { "type": "array", "items": { "type": "string" } },
+        "dependencies": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Names of other deps in this manifest"
+        },
+        "verified": {
+          "type": "boolean",
+          "description": "false when stack init only guessed this node"
+        }
+      }
+    }
+  }
+}

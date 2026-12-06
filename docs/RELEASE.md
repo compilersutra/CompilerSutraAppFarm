@@ -1,18 +1,18 @@
-# Release checklist (v0.1.1 alpha)
+# Release checklist (v0.1.2 alpha)
 
-`v0.1.0` is published. This tree is prepared as **v0.1.1**. Tag only after
-push + CI green. Do not claim 1.0.
+`v0.1.1` / `v0.1.2` changelog entries exist. Tag only after push + CI green.
+Do not claim 1.0.
 
 ## Before tagging
 
 - [x] `pytest` green
 - [x] `ruff check src tests` clean
 - [x] README **Status** table matches reality
-- [x] `CHANGELOG.md` `[0.1.1]` written
-- [x] `pyproject.toml` / `csfarm.__version__` are `0.1.1`
+- [x] `CHANGELOG.md` `[0.1.2]` written
+- [x] `pyproject.toml` / `csfarm.__version__` are `0.1.2`
 - [x] No secrets, `cache/`, `work/`, or huge `results/` in the commit
-- [x] Push to `main` and confirm GitHub Actions `ci.yml` green
-- [ ] Tag `v0.1.1` + GitHub Release from CHANGELOG
+- [ ] Push to `main` and confirm GitHub Actions `ci.yml` green
+- [ ] Tag `v0.1.2` + GitHub Release from CHANGELOG
 - [ ] Repo visibility: public (optional; Apache-2.0 already in tree)
 
 ## Suggested smoke before publish
@@ -32,8 +32,8 @@ csfarm run database/sqlite@3.53 --flags baseline
 ## Tag (only when CI is green)
 
 ```bash
-git tag -a v0.1.1 -m "CompilerSutra AppFarm 0.1.1 alpha"
-git push origin v0.1.1
+git tag -a v0.1.2 -m "CompilerSutra AppFarm 0.1.2 alpha"
+git push origin v0.1.2
 ```
 
 ## Do not claim in 0.1.x release notes

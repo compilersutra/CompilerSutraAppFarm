@@ -5,12 +5,13 @@
   "type": "object",
   "required": ["version", "source", "build"],
   "properties": {
+    "schema_version": { "type": "integer", "minimum": 1 },
     "version": { "type": "string" },
     "source": {
       "type": "object",
       "required": ["url"],
       "properties": {
-        "kind": { "type": "string", "enum": ["git", "archive"] },
+        "kind": { "type": "string", "enum": ["git", "archive", "local"] },
         "url": { "type": "string" },
         "ref": { "type": "string" },
         "subdir": { "type": "string" }
@@ -76,6 +77,68 @@
         }
       },
       "additionalProperties": false
+    },
+    "targets": {
+      "type": "object",
+      "description": "Per-backend overrides (cpu|hip|opencl|vulkan). Authoritative when present.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "requires": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "build": {
+            "type": "object",
+            "properties": {
+              "system": {
+                "type": "string",
+                "enum": ["cmake", "configure", "make", "meson", "custom"]
+              },
+              "args": { "type": "array", "items": { "type": "string" } },
+              "env": { "type": "object", "additionalProperties": { "type": "string" } },
+              "workdir": { "type": "string" },
+              "commands": {
+                "type": "array",
+                "items": { "type": "array", "items": { "type": "string" } }
+              }
+            },
+            "additionalProperties": false
+          },
+          "test": {
+            "type": "object",
+            "properties": {
+              "command": { "type": "array", "items": { "type": "string" } },
+              "env": { "type": "object", "additionalProperties": { "type": "string" } },
+              "timeout_sec": { "type": "integer", "minimum": 1 }
+            },
+            "additionalProperties": false
+          },
+          "perf": {
+            "type": "object",
+            "properties": {
+              "csperf": {
+                "type": "object",
+                "properties": {
+                  "enabled": { "type": "boolean" },
+                  "backend": { "type": "string" },
+                  "warmup_runs": { "type": "integer", "minimum": 0 },
+                  "repeat_runs": { "type": "integer", "minimum": 1 },
+                  "no_perf": { "type": "boolean" },
+                  "cpu_affinity": { "type": ["integer", "null"] },
+                  "report_format": { "type": "string" },
+                  "extra_args": { "type": "array", "items": { "type": "string" } },
+                  "workload": { "type": "array", "items": { "type": "string" } },
+                  "input": { "type": "string" }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "additionalProperties": false

@@ -22,6 +22,18 @@ Schema: [`schemas/recipe.schema.json`](../schemas/recipe.schema.json).
 |--------|------|
 | `git` (default) | `url` + `ref` (tag/commit). Submodules are fetched shallow. |
 | `archive` | Release tarball. Prefer this when git needs autotools bootstrap or baseruby. |
+| `local` | Path relative to the version dir (e.g. `"url": "tree"`) — used by in-tree apps like `hpc/saxpy`. |
+
+## Dual backend (`targets`)
+
+Most apps are CPU-only. For the same app under CPU and a GPU backend:
+
+1. Set `backends: ["cpu", "hip"]` (concrete names only — not `gpu`) in `app.json`.
+2. Use `schema_version: 2` and a `targets` map in `recipe.json` with per-backend `build` / `test` / `perf` overrides.
+3. Run with `csfarm run <app>@<ver> --backend cpu` or `--backend hip`.
+4. If readiness fails (no HIP runtime/device), the cell is **UNAVAILABLE** — AppFarm does **not** silently fall back to CPU under a HIP label.
+
+Example: `apps/hpc/saxpy/`. Normative contracts: [`DESIGN-CPU-GPU-MATRIX.md`](DESIGN-CPU-GPU-MATRIX.md).
 
 ## Build systems
 

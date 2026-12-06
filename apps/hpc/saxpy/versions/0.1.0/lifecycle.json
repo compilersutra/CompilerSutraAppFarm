@@ -1,0 +1,10 @@
+{
+  "version": "0.1.0",
+  "channel": "lab",
+  "released": "2026-11-16",
+  "security_support_ends": null,
+  "support_ended": null,
+  "status": "active",
+  "source": "m1-09",
+  "notes": "CompilerSutra AppFarm M1 dual-backend SAXPY (CPU + HIP)."
+}

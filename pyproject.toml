@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "compilersutra-appfarm"
-version = "0.1.1"
+version = "0.1.2"
 description = "Typed OSS application farm for compiler testing (csfarm)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -32,7 +32,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.6"]
+dev = ["pytest>=8.0", "ruff>=0.6", "jsonschema>=4.20"]
 # Optional: real csperf measurement. Not required to import or run csfarm.
 perf = ["compilersutra-perf>=0.2.0"]
 
@@ -51,6 +51,9 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+  "integration: builds/runs apps (skip on fast PR check with -m 'not integration')",
+]
 
 [tool.ruff]
 target-version = "py311"

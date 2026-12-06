@@ -30,10 +30,13 @@ compare toolchains and flag presets without rebuilding the farm from scratch.
 
 CLI: **`csfarm`**. Details of scope and non-goals: [`docs/VISION.md`](docs/VISION.md).
 
-**Status: v0.1.1 alpha** — usable on a Linux host with clang/gcc. See
+**Status: v0.1.2 alpha** — usable on a Linux host with clang/gcc. See
 [Status](#status) for what is and is not claimed.
 
 ## Quick start
+
+Full platform matrix (supported / experimental / planned):
+[`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md).
 
 ```bash
 git clone https://github.com/compilersutra/CompilerSutraAppFarm.git
@@ -43,7 +46,15 @@ pip install -e '.[dev]'
 
 csfarm doctor
 csfarm list
-csfarm run database/sqlite@3.53 --flags baseline
+csfarm run database/sqlite@3.53 --flags baseline --skip-perf
+```
+
+Try a **local LLVM build** without editing the catalog:
+
+```bash
+csfarm run database/sqlite@3.53 --flags baseline --skip-perf \
+  --cc /path/to/llvm/bin/clang --cxx /path/to/llvm/bin/clang++
+# or: export CSFARM_CC=… CSFARM_CXX=…
 ```
 
 Batch smoke (catalog defaults):
@@ -61,6 +72,13 @@ matrix: [`docs/tier1-matrix.md`](docs/tier1-matrix.md)):
 python3 scripts/batch_run.py --tier1 --flags baseline --skip-perf
 # faster CI subset:
 python3 scripts/batch_run.py --tier1 --ci --flags baseline --skip-perf
+```
+
+**Paper / claim tables** ([`docs/CLAIMS.md`](docs/CLAIMS.md)):
+
+```bash
+python3 scripts/paper_eval.py          # aggregate existing reports
+python3 scripts/paper_eval.py --run    # regenerate host C1 (expensive)
 ```
 
 Optional local tools (nasm, etc.) live under `tools/` when you build them;
@@ -118,7 +136,10 @@ Addressing:
 
 ## Compilers and flags
 
-Edit [`configs/default.yaml`](configs/default.yaml):
+**One-shot local compiler** (no YAML edit): `--cc` / `--cxx` or `CSFARM_CC` /
+`CSFARM_CXX`. Shell `CC=` / `CXX=` alone do not select the AppFarm toolchain.
+
+Durable configs — edit [`configs/default.yaml`](configs/default.yaml):
 
 ```yaml
 toolchains:
@@ -136,11 +157,13 @@ Flag layers (preset **replaces** the `all` base; other layers append):
 |-------|--------|
 | `compiler.all` | `configs/default.yaml` |
 | `compiler.presets.*` | `--flags` |
+| toolchain-local | `configs/toolchains/<id>.yaml` (after preset) |
 | `compiler.types.<type>` | same file |
 | `compiler.apps.<id>` | same file |
 | `flags` | `app.json` |
 | `toolchain` | `recipe.json` |
 | CLI | `--cflag` / `--cxxflag` |
+| binary override | `--cc` / `--cxx` / `CSFARM_*` |
 
 Architecture notes: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
@@ -166,16 +189,20 @@ matrix. Arm64 cross-build needs buildx+QEMU (or a native ARM host).
 
 ## Status
 
-| Claim | v0.1.1 |
+| Claim | v0.1.2 |
 |-------|--------|
-| Catalog size | **115** apps |
+| Catalog size | **116** apps (breadth, not a support contract) |
 | Tier-1 set | **14** apps in [`configs/tier1.yaml`](configs/tier1.yaml) |
-| Host smoke (`clang` + `baseline`) | **115/115** on a developed Linux host |
+| Host smoke (`clang` + `baseline`) | **115/115** historically on a developed Linux host (re-check after catalog adds) |
 | “Full upstream test suites for every app” | **No** — many recipes use build/smoke checks |
 | Docker: build tool images | **Yes** (amd64) |
 | Docker: full farm from scratch | **Not yet** |
 | `database/mongodb` | Builds **mongo-c-driver** (full `mongod` not wired) |
-| CI | Unit + CLI smoke (`.github/workflows/ci.yml`); tier-1 subset on path changes |
+| CI | Every PR: lint, unit tests, recipe validate, tier-1 CI subset build/test ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)); nightly full clang/gcc × baseline/optimize ([`tier1.yml`](.github/workflows/tier1.yml)) |
+| Paper / claim ladder | [`docs/CLAIMS.md`](docs/CLAIMS.md) — trust **tier-1** evidence, not catalog size |
+| C1 host matrix | See [`docs/paper-tables.md`](docs/paper-tables.md) (`python3 scripts/paper_eval.py`) |
+| Dual-backend (experimental) | `hpc/saxpy` with `--backend cpu|hip` — see [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) |
+| Nix toolchains (experimental) | [`docs/NIX.md`](docs/NIX.md) — not in default `toolchains.enabled` |
 
 Release notes: [`CHANGELOG.md`](CHANGELOG.md) · contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md) ·
 checklist: [`docs/RELEASE.md`](docs/RELEASE.md).

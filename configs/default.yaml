@@ -26,6 +26,9 @@ toolchains:
   enabled:
     - clang
     - gcc
+    # Experimental Nix-pinned (after: python3 scripts/emit_nix_toolchains.py):
+    # - nix-clang
+    # - nix-gcc
   # Optional inline compilers / overrides (merged over YAML files by id)
   # Uncomment and edit paths for a local LLVM build:
   define: {}
@@ -49,7 +52,9 @@ toolchains:
 # ---------------------------------------------------------------------------
 # Compiler flags
 # Merge order (append; preset replaces ``all`` when selected):
-#   all → toolchain-local → preset → types → apps → app.json → recipe → CLI
+#   all → preset (replace base) → toolchain-local → types → apps → app.json → recipe → CLI
+# Zero-edit local compilers: csfarm run … --cc /path/clang --cxx /path/clang++
+# (or CSFARM_CC / CSFARM_CXX). Overrides toolchain binaries after compose.
 # ---------------------------------------------------------------------------
 compiler:
   # Fallback tools if a toolchain file omits cc/cxx (prefer toolchains.* above)
@@ -96,6 +101,10 @@ compiler:
       cflags: ["-O2"]
       cxxflags: ["-O2"]
     optimize:
+      # -O3 only — keep -ffast-math in ``fastmath`` (breaks apps like Redis/clang).
+      cflags: ["-O3"]
+      cxxflags: ["-O3"]
+    fastmath:
       cflags: ["-O3", "-ffast-math"]
       cxxflags: ["-O3", "-ffast-math"]
     sanitize:
@@ -124,6 +133,8 @@ csperf:
 matrix:
   toolchains: []          # keep empty to follow toolchains.enabled
   flag_presets: [baseline, optimize]
+  # Concrete backends only (no farm 'gpu' alias). Intersects app.backends[].
+  backends: [cpu]
   fail_on_build_error: true
   fail_on_test_error: true
   fail_on_regress_pct: 5.0

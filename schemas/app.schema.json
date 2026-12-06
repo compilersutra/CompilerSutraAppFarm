@@ -24,6 +24,11 @@
     "default_version": { "type": "string" },
     "correctness": { "type": "string" },
     "perf_backend": { "type": "string", "default": "cpu" },
+    "backends": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Declared execution backends (cpu|hip|opencl|vulkan). Authoritative capability."
+    },
     "description": { "type": "string" },
     "flags": {
       "type": "object",

@@ -18,6 +18,15 @@ htmlcov/
 cache/
 work/
 results/
+# Machine-local Nix store paths from scripts/emit_nix_toolchains.py
+.nix-toolchains/
+configs/toolchains/nix-clang.yaml
+configs/toolchains/nix-gcc.yaml
+tools/nix-cc/
+tools/bin/nix-portable
+tools/bin/nix
+result
+result-*
 tools/src/
 tools/mongo-venv/
 tools/bin/

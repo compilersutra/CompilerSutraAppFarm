@@ -1,7 +1,8 @@
 {
   "version": "3.53",
   "source": {
-    "url": "https://github.com/sqlite/sqlite.git",
+    "kind": "archive",
+    "url": "https://www.sqlite.org/src/tarball/sqlite.tar.gz?r=version-3.53.4",
     "ref": "version-3.53.4"
   },
   "toolchain": {
@@ -17,9 +18,9 @@
   },
   "test": {
     "command": [
-      "./sqlite3",
-      ":memory:",
-      "select sqlite_version();"
+      "sh",
+      "-c",
+      "./sqlite3 :memory: \"create table t(x); insert into t values(42); select x from t;\" | grep -qx 42"
     ],
     "timeout_sec": 120
   },

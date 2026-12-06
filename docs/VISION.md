@@ -29,7 +29,7 @@ matrices. AppFarm makes the same idea open and scriptable.
 | Green on host = green in Docker / every ISA | Host smoke and Docker/QEMU/HW are different runners |
 | Timed JSON = hardware performance counters | Without `csperf` + real HW, numbers are wall-clock only |
 | QEMU user-mode = real silicon | Emulated correctness only — never sell as HW perf |
-| 115 apps = production support commitment | **v0.1.1 alpha**; trust the **tier-1** set |
+| Catalog size = production support commitment | **v0.1.2 alpha**; trust the **tier-1** set |
 
 ## Success bar (near term)
 
@@ -37,5 +37,8 @@ matrices. AppFarm makes the same idea open and scriptable.
 2. Tier-1 apps with real tests under clang/gcc — see [`tier1.yaml`](../configs/tier1.yaml)  
 3. Results always tagged with runner / ISA / emulated  
 4. Perf claims only from documented methodology on real hardware  
+
+Falsifiable claim rungs (C0–C3, case studies, artifact): [`CLAIMS.md`](CLAIMS.md).  
+Paper evidence plan: [`paper-outline.md`](paper-outline.md).
 
 See also: [RELEASE.md](RELEASE.md), [ARCHITECTURE.md](ARCHITECTURE.md).

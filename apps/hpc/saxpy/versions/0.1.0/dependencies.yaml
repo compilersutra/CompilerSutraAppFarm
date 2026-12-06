@@ -1,0 +1,27 @@
+version: 0.1.0
+summary: SAXPY dual-backend (CPU + optional HIP/ROCm)
+compiler_notes: |
+  CPU target uses farm clang/gcc.
+  HIP target needs hipcc + ROCm device (/dev/kfd). Missing device → UNAVAILABLE.
+os:
+  linux:
+    common:
+      build:
+        - cmake
+        - clang or gcc
+        - hipcc (HIP target only)
+      runtime:
+        - ROCm runtime + GPU (HIP target only)
+    distros:
+      ubuntu:
+        releases: ["22.04", "24.04"]
+        packages:
+          build:
+            - cmake
+            - build-essential
+            - hipcc
+          runtime:
+            - rocm
+        install:
+          build: true
+          runtime: true
