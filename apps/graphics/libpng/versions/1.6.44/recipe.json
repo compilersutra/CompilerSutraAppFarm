@@ -19,7 +19,7 @@
     "command": [
       "sh",
       "-c",
-      "(test -x ./pngtest && ./pngtest pngtest.png) || (test -x .libs/lt-pngtest && .libs/lt-pngtest pngtest.png) || (test -f .libs/libpng16.a || test -f .libs/libpng16.so || test -f libpng.a)"
+      "(test -x ./pngtest && ./pngtest pngtest.png) || (test -x .libs/lt-pngtest && .libs/lt-pngtest pngtest.png)"
     ],
     "timeout_sec": 120
   },
