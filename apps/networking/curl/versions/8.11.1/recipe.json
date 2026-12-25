@@ -33,7 +33,7 @@
     "command": [
       "sh",
       "-c",
-      "./src/curl --version | grep -qi curl && ./src/curl -s -o /tmp/csfarm-curl.out file:///etc/hosts && test -s /tmp/csfarm-curl.out"
+      "./src/curl --version | grep -qi curl && ./src/curl -s -o /tmp/csfarm-curl-$$.out file:///etc/hosts && test -s /tmp/csfarm-curl-$$.out"
     ],
     "timeout_sec": 60
   },
