@@ -50,6 +50,25 @@ def version_cmd() -> None:
     console.print(__version__)
 
 
+@app.command("toolchains")
+def toolchains_cmd(config: Path | None = typer.Option(None, "--config", "-c")) -> None:
+    """List toolchains, compiler paths and enabled status."""
+    session = _session(config)
+    table = Table(title="Toolchain registry")
+    table.add_column("ID")
+    table.add_column("Enabled")
+    table.add_column("CC")
+    table.add_column("CXX")
+    for tid, d in session.toolchain_details().items():
+        table.add_row(
+            tid,
+            "yes" if d["in_enabled_list"] else "no",
+            str(d["cc"]),
+            str(d["cxx"]),
+        )
+    console.print(table)
+
+
 @app.command("list")
 def list_apps(
     type: str | None = typer.Option(None, "--type", "-t", help="Filter by type folder."),
