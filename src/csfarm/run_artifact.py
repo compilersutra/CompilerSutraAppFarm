@@ -88,6 +88,14 @@ def compiler_version_banner(toolchain: Toolchain, cc: str) -> str:
     return UNAVAILABLE
 
 
+
+def classify_failure(detail: str) -> str:
+    text = (detail or "").lower()
+    infra = ("timeout", "not found", "no such", "permission", "fetch", "network", "missing tool", "unavailable", "oserror")
+    if any(k in text for k in infra):
+        return "infrastructure"
+    return "compiler"
+
 def stages_summary(pipeline_results: list[dict[str, object]]) -> dict[str, str]:
     """Map stage name → status; missing stages are unavailable (not invented PASS)."""
     by_name = {str(r.get("name")): str(r.get("status", UNAVAILABLE)) for r in pipeline_results}

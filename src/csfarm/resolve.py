@@ -41,6 +41,7 @@ from csfarm.patterns import (
 from csfarm.readiness import probe_backend
 from csfarm.run_artifact import (
     UNAVAILABLE,
+    classify_failure,
     enrich_run_dict,
     resolve_cc_overrides,
     write_json_with_history,
@@ -447,7 +448,12 @@ class FarmSession:
             for o in overlays
         ]
         pipe_results = [
-            {"name": r.name, "status": r.status.value, "detail": r.detail}
+            {
+                "name": r.name,
+                "status": r.status.value,
+                "detail": r.detail,
+                "failure_kind": classify_failure(r.detail) if r.status == StageStatus.FAILED else None,
+            }
             for r in ctx.results
         ]
         cmd = ctx.extras.get("csperf_command")
@@ -677,7 +683,12 @@ class FarmSession:
             for o in overlays
         ]
         pipe_results = [
-            {"name": r.name, "status": r.status.value, "detail": r.detail}
+            {
+                "name": r.name,
+                "status": r.status.value,
+                "detail": r.detail,
+                "failure_kind": classify_failure(r.detail) if r.status == StageStatus.FAILED else None,
+            }
             for r in ctx.results
         ]
         cmd = ctx.extras.get("csperf_command")
