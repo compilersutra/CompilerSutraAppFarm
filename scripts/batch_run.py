@@ -105,7 +105,7 @@ def main() -> int:
     report_path = Path(args.report)
     report_path.parent.mkdir(parents=True, exist_ok=True)
     prior: dict = {}
-    if report_path.is_file():
+    if args.cont and report_path.is_file():
         try:
             prior = json.loads(report_path.read_text(encoding="utf-8")).get("results", {}) or {}
         except json.JSONDecodeError:
