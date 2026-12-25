@@ -20,7 +20,7 @@
     "command": [
       "sh",
       "-c",
-      "printf 'all:\\n\\t@echo ok\\n' > /tmp/csfarm-make.mk && ./make -f /tmp/csfarm-make.mk | grep -qx ok"
+      "printf 'all:\\n\\t@echo ok\\n' > /tmp/csfarm-make-$$.mk && ./make -f /tmp/csfarm-make-$$.mk | grep -qx ok"
     ],
     "timeout_sec": 60
   },
@@ -33,7 +33,7 @@
       "workload": [
         "sh",
         "-c",
-        "printf 'all:\\n\\t@echo ok\\n' > /tmp/csfarm-make.mk && ./make -f /tmp/csfarm-make.mk >/dev/null"
+        "printf 'all:\\n\\t@echo ok\\n' > /tmp/csfarm-make-$$.mk && ./make -f /tmp/csfarm-make-$$.mk >/dev/null"
       ]
     }
   }

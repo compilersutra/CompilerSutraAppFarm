@@ -22,7 +22,7 @@
     "command": [
       "sh",
       "-c",
-      "./apps/openssl version && printf 'csfarm' | ./apps/openssl enc -aes-256-cbc -pass pass:csfarm -out /tmp/csfarm-ossl.enc && ./apps/openssl enc -d -aes-256-cbc -pass pass:csfarm -in /tmp/csfarm-ossl.enc | grep -qx csfarm"
+      "./apps/openssl version && printf 'csfarm' | ./apps/openssl enc -aes-256-cbc -pass pass:csfarm -out /tmp/csfarm-ossl-$$.enc && ./apps/openssl enc -d -aes-256-cbc -pass pass:csfarm -in /tmp/csfarm-ossl-$$.enc | grep -qx csfarm"
     ],
     "timeout_sec": 120,
     "env": {"LD_LIBRARY_PATH": "."}

@@ -27,7 +27,7 @@
     "command": [
       "sh",
       "-c",
-      "mkdir -p nginx-prefix/logs && printf 'error_log logs/error.log;\\npid logs/nginx.pid;\\nevents{}\\nhttp{server{listen 127.0.0.1:18080;}}\\n' > /tmp/csfarm-nginx.conf && ./objs/nginx -t -p \"$PWD/nginx-prefix\" -c /tmp/csfarm-nginx.conf"
+      "mkdir -p nginx-prefix/logs && printf 'error_log logs/error.log;\\npid logs/nginx.pid;\\nevents{}\\nhttp{server{listen 127.0.0.1:18080;}}\\n' > /tmp/csfarm-nginx-$$.conf && ./objs/nginx -t -p \"$PWD/nginx-prefix\" -c /tmp/csfarm-nginx-$$.conf"
     ],
     "timeout_sec": 60
   },
