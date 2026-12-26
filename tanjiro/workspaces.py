@@ -1,4 +1,4 @@
-import tempfile, uuid
+import shutil, tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -8,4 +8,4 @@ def workspace(prefix="tanjiro-"):
     try:
         yield d
     finally:
-        pass
+        shutil.rmtree(d, ignore_errors=True)
