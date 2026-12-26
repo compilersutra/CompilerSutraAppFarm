@@ -8,8 +8,6 @@ Self-contained: ``csfarm`` does not require compilersutra-perf. Optional extra
 from __future__ import annotations
 
 import platform
-import shutil
-import subprocess
 from dataclasses import dataclass
 
 # Host / Docker / QEMU / bare metal — keep small and explicit.
@@ -91,30 +89,3 @@ def plan_runner(
     r, arch, emu = resolve_runner_meta(runner=runner, isa=isa, emulated=emulated)
     return RunnerPlan(runner=r, isa=arch, emulated=emu)
 
-
-def resolve_executable(path: str) -> str:
-    if not path:
-        return ""
-    if "/" in path:
-        return path
-    found = shutil.which(path)
-    return found or path
-
-
-def detect_compiler_family(cc: str) -> str:
-    resolved = resolve_executable(cc)
-    macros = ""
-    try:
-        proc = subprocess.run([resolved, "-dM", "-E", "-x", "c", "/dev/null"], capture_output=True, text=True, timeout=10)
-        macros = proc.stdout or ""
-    except (OSError, subprocess.SubprocessError):
-        macros = ""
-    if "__aocc__" in macros:
-        return "AOCC"
-    if "__apple_build_version__" in macros:
-        return "Apple Clang"
-    if "__clang__" in macros:
-        return "LLVM Clang"
-    if "__GNUC__" in macros:
-        return "GNU GCC"
-    return "Unknown"
