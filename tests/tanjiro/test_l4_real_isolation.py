@@ -1,7 +1,10 @@
-import sys, pathlib, tempfile
+import pathlib
+import sys
+
 sys_path = str(pathlib.Path(__file__).resolve().parents[2])
 sys.path.insert(0, sys_path)
 from tanjiro.runner import run_cli
+
 
 def test_two_runs_independent():
     r1 = run_cli([sys.executable, "-m", "csfarm.cli", "version"])
