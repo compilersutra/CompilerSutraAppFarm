@@ -19,7 +19,7 @@
     "command": [
       "sh",
       "-c",
-      "test -d build && find build -name \"*.a\" -o -name \"*.so\" | head -1 | grep -q ."
+      "test -d build && find build -type f \\( -name \"*.a\" -o -name \"*.so\" -o -name \"*.dylib\" \\) | head -1 | grep -q ."
     ],
     "timeout_sec": 60
   },
@@ -32,7 +32,7 @@
       "workload": [
         "sh",
         "-c",
-        "test -d build && find build -name \"*.a\" -o -name \"*.so\" | head -1 | grep -q ."
+        "test -d build && find build -type f \\( -name \"*.a\" -o -name \"*.so\" -o -name \"*.dylib\" \\) | head -1 | grep -q ."
       ]
     }
   }
