@@ -16,7 +16,7 @@
     "args": ["-DBUILD_SHARED_LIBS=ON"]
   },
   "test": {
-    "command": ["sh", "-c", "test -f build/libfreetype.a || test -f build/libfreetype.so"],
+    "command": ["sh", "-c", "test -f build/libfreetype.a || test -f build/libfreetype.so || test -f build/libfreetype.dylib"],
     "timeout_sec": 60
   },
   "perf": {
@@ -25,7 +25,7 @@
       "backend": "cpu",
       "warmup_runs": 0,
       "repeat_runs": 1,
-      "workload": ["sh", "-c", "test -f build/libfreetype.a || test -f build/libfreetype.so"]
+      "workload": ["sh", "-c", "test -f build/libfreetype.a || test -f build/libfreetype.so || test -f build/libfreetype.dylib"]
     }
   }
 }

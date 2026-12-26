@@ -25,7 +25,7 @@
     "command": [
       "sh",
       "-c",
-      "test -f icu4c/source/lib/libicuuc.so || test -f icu4c/source/lib/libicuuc.a"
+      "test -f icu4c/source/lib/libicuuc.dylib || test -f icu4c/source/lib/libicuuc.so || test -f icu4c/source/lib/libicuuc.a"
     ],
     "timeout_sec": 30
   },
@@ -38,7 +38,7 @@
       "workload": [
         "sh",
         "-c",
-        "test -f icu4c/source/lib/libicuuc.so || test -f icu4c/source/lib/libicuuc.a"
+        "test -f icu4c/source/lib/libicuuc.dylib || test -f icu4c/source/lib/libicuuc.so || test -f icu4c/source/lib/libicuuc.a"
       ]
     }
   }

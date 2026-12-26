@@ -22,7 +22,7 @@
     "command": [
       "sh",
       "-c",
-      "test -f src/libFLAC/.libs/libFLAC.a || test -f src/libFLAC/.libs/libFLAC.so"
+      "test -f src/libFLAC/.libs/libFLAC.dylib || test -f src/libFLAC/.libs/libFLAC.a || test -f src/libFLAC/.libs/libFLAC.so"
     ],
     "timeout_sec": 60
   },
@@ -35,7 +35,7 @@
       "workload": [
         "sh",
         "-c",
-        "test -f src/libFLAC/.libs/libFLAC.a || test -f src/libFLAC/.libs/libFLAC.so"
+        "test -f src/libFLAC/.libs/libFLAC.dylib || test -f src/libFLAC/.libs/libFLAC.a || test -f src/libFLAC/.libs/libFLAC.so"
       ]
     }
   }
