@@ -88,3 +88,4 @@ def plan_runner(
 ) -> RunnerPlan:
     r, arch, emu = resolve_runner_meta(runner=runner, isa=isa, emulated=emulated)
     return RunnerPlan(runner=r, isa=arch, emulated=emu)
+
