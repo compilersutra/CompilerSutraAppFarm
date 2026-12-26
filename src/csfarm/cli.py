@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import typer
@@ -59,12 +60,20 @@ def toolchains_cmd(config: Path | None = typer.Option(None, "--config", "-c")) -
     table.add_column("Enabled")
     table.add_column("CC")
     table.add_column("CXX")
+    table.add_column("Version")
     for tid, d in session.toolchain_details().items():
+        version = ""
+        try:
+            proc = subprocess.run([str(d["cc"]), "--version"], capture_output=True, text=True, timeout=5)
+            version = (proc.stdout or proc.stderr or "").strip().splitlines()[0][:60] if (proc.stdout or proc.stderr) else ""
+        except (OSError, subprocess.SubprocessError):
+            version = "unavailable"
         table.add_row(
             tid,
             "yes" if d["in_enabled_list"] else "no",
             str(d["cc"]),
             str(d["cxx"]),
+            version,
         )
     console.print(table)
 
