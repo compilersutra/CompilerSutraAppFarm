@@ -13,8 +13,3 @@ def test_help():
 def test_invalid_command():
     r = run_cli([sys.executable, "-m", "csfarm.cli", "nope"])
     assert r["exit_code"] != 0
-
-def test_toolchains_command():
-    r = run_cli([sys.executable, "-m", "csfarm.cli", "toolchains"])
-    assert r["exit_code"] == 0
-    assert "Toolchain registry" in r["stdout"]

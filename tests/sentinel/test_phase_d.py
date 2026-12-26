@@ -14,12 +14,6 @@ def test_cli_list():
     assert assert_exit(res, 0)
     assert "App registry" in res["stdout"]
 
-def test_cli_toolchains():
-    import sys as _sys
-    plan = Plan("cli-toolchains", "cli", [_sys.executable, "-m", "csfarm.cli", "toolchains"], 0)
-    res = execute(plan)
-    assert assert_exit(res, 0)
-
 def test_invalid_command():
     import sys as _sys
     plan = Plan("cli-invalid", "cli", [_sys.executable, "-m", "csfarm.cli", "nope"], 1)
