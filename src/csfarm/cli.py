@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import typer
@@ -19,6 +20,7 @@ from csfarm.reports import (
     write_dashboard,
 )
 from csfarm.resolve import FarmSession
+from csfarm.runner_meta import detect_compiler_family, resolve_executable
 from csfarm.stack.cli import stack_app
 
 app = typer.Typer(
@@ -48,6 +50,47 @@ def main() -> None:
 def version_cmd() -> None:
     """Print csfarm version."""
     console.print(__version__)
+
+
+@app.command("toolchains")
+def toolchains_cmd(config: Path | None = typer.Option(None, "--config", "-c")) -> None:
+    """List toolchains, compiler paths and enabled status."""
+    session = _session(config)
+    table = Table(title="Toolchain registry")
+    table.add_column("ID")
+    table.add_column("Enabled")
+    table.add_column("CC")
+    table.add_column("CXX")
+    table.add_column("Resolved")
+    table.add_column("Family")
+    table.add_column("Version")
+    table.add_column("Identity")
+    expected = {"gcc": "GNU GCC", "clang": "LLVM Clang", "aocc": "AOCC", "custom-clang": "LLVM Clang"}
+    for tid, d in session.toolchain_details().items():
+        version = ""
+        try:
+            proc = subprocess.run([str(d["cc"]), "--version"], capture_output=True, text=True, timeout=5)
+            version = (proc.stdout or proc.stderr or "").strip().splitlines()[0][:60] if (proc.stdout or proc.stderr) else ""
+        except (OSError, subprocess.SubprocessError):
+            version = "unavailable"
+        resolved = resolve_executable(str(d["cc"]))
+        family = detect_compiler_family(str(d["cc"]))
+        exp = expected.get(tid, "Unknown")
+        if tid == "clang" and family in ("LLVM Clang", "Apple Clang"):
+            status = "ok"
+        else:
+            status = "ok" if family == exp else "MISMATCH"
+        table.add_row(
+            tid,
+            "yes" if d["in_enabled_list"] else "no",
+            str(d["cc"]),
+            str(d["cxx"]),
+            resolved,
+            family,
+            version,
+            status,
+        )
+    console.print(table)
 
 
 @app.command("list")
