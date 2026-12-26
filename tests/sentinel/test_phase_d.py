@@ -1,8 +1,11 @@
-import sys, pathlib
+import pathlib
+import sys
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
-from sentinel.planner import Plan
-from sentinel.executor import execute
 from sentinel.assertions import assert_exit
+from sentinel.executor import execute
+from sentinel.planner import Plan
+
 
 def test_cli_list():
     import sys as _sys

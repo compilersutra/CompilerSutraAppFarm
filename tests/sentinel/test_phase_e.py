@@ -1,9 +1,12 @@
-import sys, pathlib, tempfile
+import pathlib
+import sys
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
-from sentinel.defects import Defect, validate_status
-from sentinel.reporting import json_report, markdown_report
 from sentinel.coverage import coverage
+from sentinel.defects import Defect, validate_status
 from sentinel.regression import compare
+from sentinel.reporting import json_report, markdown_report
+
 
 def test_defect():
     d = Defect(title="x")

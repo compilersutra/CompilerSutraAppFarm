@@ -1,6 +1,9 @@
-import sys, pathlib
+import pathlib
+import sys
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from tanjiro.runner import run_cli
+
 
 def test_help():
     r = run_cli([sys.executable, "-m", "csfarm.cli", "--help"])

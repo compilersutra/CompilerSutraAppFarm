@@ -1,8 +1,13 @@
-import sys, json, pathlib, tempfile
+import json
+import pathlib
+import sys
+
 sys_path = str(pathlib.Path(__file__).resolve().parents[2])
 sys.path.insert(0, sys_path)
 from tanjiro.workspaces import workspace
+
 from csfarm.reports import load_report
+
 
 def test_stale_report_isolation():
     with workspace() as a, workspace() as b:

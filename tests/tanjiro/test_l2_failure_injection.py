@@ -1,6 +1,9 @@
-import sys, pathlib, tempfile, os
+import pathlib
+import sys
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from tanjiro.runner import run_cli
+
 
 def test_invalid_executable():
     r = run_cli(["/definitely/missing"])

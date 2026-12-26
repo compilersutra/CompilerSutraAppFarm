@@ -1,8 +1,11 @@
-import sys, pathlib, threading
+import pathlib
+import sys
 from concurrent.futures import ThreadPoolExecutor
+
 sys_path = str(pathlib.Path(__file__).resolve().parents[2])
 sys.path.insert(0, sys_path)
 from tanjiro.runner import run_cli
+
 
 def test_concurrent_cli_isolated():
     def task(i):

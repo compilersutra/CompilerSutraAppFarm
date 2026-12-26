@@ -1,11 +1,15 @@
-import sys, pathlib
+import pathlib
+import sys
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
-from sentinel.lifecycle import transition, State
-from sentinel.planner import plan_cli_help
-from sentinel.executor import execute
+import tempfile
+
 from sentinel.assertions import assert_exit
 from sentinel.evidence import save
-import tempfile
+from sentinel.executor import execute
+from sentinel.lifecycle import State, transition
+from sentinel.planner import plan_cli_help
+
 
 def test_lifecycle_transition():
     assert transition(State.PLANNED, State.READY) == State.READY

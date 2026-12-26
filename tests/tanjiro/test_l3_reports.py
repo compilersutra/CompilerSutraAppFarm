@@ -1,7 +1,12 @@
-import json, pathlib, tempfile
+import json
+import pathlib
+
 sys_path = str(pathlib.Path(__file__).resolve().parents[2])
-import sys; sys.path.insert(0, sys_path)
-from csfarm.reports import load_report, junit_xml
+import sys
+
+sys.path.insert(0, sys_path)
+from csfarm.reports import junit_xml, load_report
+
 
 def test_load_report(tmp_path):
     p = tmp_path / "r.json"
