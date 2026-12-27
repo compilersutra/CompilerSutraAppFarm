@@ -628,6 +628,25 @@ def _run_env(ctx: JobContext) -> dict[str, str]:
         env.get("PATH", os.environ.get("PATH", "")),
     ]
     env["PATH"] = ":".join(path_bits)
+
+    # Prepend shared-library directories to LD_LIBRARY_PATH so test binaries
+    # can resolve runtime dependencies (e.g. libpcre2-8.so from nix buildTools
+    # or host system libs). Mirrors how _with_tool_path extends PATH for tools.
+    lib_dirs: list[str] = []
+    if build_src.is_dir():
+        for so in sorted(build_src.rglob("*.so*")):
+            d = str(so.parent)
+            if d not in lib_dirs:
+                lib_dirs.append(d)
+    # Nix store lib directories (buildTools packages like pcre2, openssl, zlib)
+    nix_store = Path("/nix/store")
+    if nix_store.is_dir():
+        for lib_dir in sorted(nix_store.rglob("lib")):
+            if lib_dir.is_dir() and any(lib_dir.glob("*.so*")):
+                lib_dirs.append(str(lib_dir.resolve()))
+    for d in lib_dirs:
+        existing = env.get("LD_LIBRARY_PATH", os.environ.get("LD_LIBRARY_PATH", ""))
+        env["LD_LIBRARY_PATH"] = f"{d}:{existing}"
     return env
 
 
