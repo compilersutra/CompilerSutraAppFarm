@@ -10,6 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from csfarm.failure_attr import stage_fail_detail
 from csfarm.models import Recipe
 from csfarm.patterns import (
     JobContext,
@@ -498,10 +499,18 @@ class BuildStage(Stage):
                 ctx.extras["effective_configure_args"] = args
                 proc = _run(args, cwd=build_root, env=conf_env, timeout=900, log_path=log)
                 if proc.returncode != 0:
-                    return StageResult(self.name, StageStatus.FAILED, f"configure failed: {proc.stderr[-500:]}")
+                    return StageResult(
+                        self.name,
+                        StageStatus.FAILED,
+                        stage_fail_detail("configure failed", log, proc.stderr),
+                    )
                 proc = _run(["make", f"-j{_jobs()}"], cwd=build_root, env=env, timeout=7200, log_path=log)
                 if proc.returncode != 0:
-                    return StageResult(self.name, StageStatus.FAILED, f"make failed: {proc.stderr[-500:]}")
+                    return StageResult(
+                        self.name,
+                        StageStatus.FAILED,
+                        stage_fail_detail("make failed", log, proc.stderr),
+                    )
 
             elif system == "make":
                 args = _expand(
@@ -518,7 +527,11 @@ class BuildStage(Stage):
                 )
                 proc = _run(args, cwd=build_root, env=env, timeout=7200, log_path=log)
                 if proc.returncode != 0:
-                    return StageResult(self.name, StageStatus.FAILED, f"make failed: {proc.stderr[-500:]}")
+                    return StageResult(
+                        self.name,
+                        StageStatus.FAILED,
+                        stage_fail_detail("make failed", log, proc.stderr),
+                    )
 
             elif system == "cmake":
                 bdir = build_root / "build"
@@ -543,7 +556,9 @@ class BuildStage(Stage):
                 proc = _run(cmake_args, cwd=build_root, env=env, timeout=900, log_path=log)
                 if proc.returncode != 0:
                     return StageResult(
-                        self.name, StageStatus.FAILED, f"cmake configure failed: {proc.stderr[-500:]}"
+                        self.name,
+                        StageStatus.FAILED,
+                        stage_fail_detail("cmake configure failed", log, proc.stderr),
                     )
                 proc = _run(
                     ["cmake", "--build", str(bdir), "-j", _jobs()],
@@ -553,7 +568,11 @@ class BuildStage(Stage):
                     log_path=log,
                 )
                 if proc.returncode != 0:
-                    return StageResult(self.name, StageStatus.FAILED, f"cmake build failed: {proc.stderr[-500:]}")
+                    return StageResult(
+                        self.name,
+                        StageStatus.FAILED,
+                        stage_fail_detail("cmake build failed", log, proc.stderr),
+                    )
                 # Keep tree root as cwd so recipes can use ./build/...
                 ctx.extras["build_src"] = str(build_root)
                 env["PATH"] = f"{bdir}:{bdir / 'bin'}:{env.get('PATH', os.environ.get('PATH', ''))}"
@@ -568,7 +587,11 @@ class BuildStage(Stage):
                     log_path=log,
                 )
                 if proc.returncode != 0:
-                    return StageResult(self.name, StageStatus.FAILED, f"meson setup failed: {proc.stderr[-500:]}")
+                    return StageResult(
+                        self.name,
+                        StageStatus.FAILED,
+                        stage_fail_detail("meson setup failed", log, proc.stderr),
+                    )
                 proc = _run(
                     ["meson", "compile", "-C", "build", "-j", _jobs()],
                     cwd=build_root,
@@ -577,7 +600,11 @@ class BuildStage(Stage):
                     log_path=log,
                 )
                 if proc.returncode != 0:
-                    return StageResult(self.name, StageStatus.FAILED, f"meson compile failed: {proc.stderr[-500:]}")
+                    return StageResult(
+                        self.name,
+                        StageStatus.FAILED,
+                        stage_fail_detail("meson compile failed", log, proc.stderr),
+                    )
 
             elif system == "custom":
                 override_cmds = ctx.extras.get("build_commands_override")
@@ -593,7 +620,7 @@ class BuildStage(Stage):
                         return StageResult(
                             self.name,
                             StageStatus.FAILED,
-                            f"custom build failed ({args[0]}): {proc.stderr[-500:]}",
+                            stage_fail_detail(f"custom build failed ({args[0]})", log, proc.stderr),
                         )
             else:
                 return StageResult(self.name, StageStatus.FAILED, f"unknown build system: {system}")
@@ -628,6 +655,24 @@ def _run_env(ctx: JobContext) -> dict[str, str]:
         env.get("PATH", os.environ.get("PATH", "")),
     ]
     env["PATH"] = ":".join(path_bits)
+
+    # Prepend shared-library directories to LD_LIBRARY_PATH so test binaries
+    # can resolve runtime dependencies (e.g. libpcre2-8.so from nix buildTools
+    # or host system libs). Mirrors how _with_tool_path extends PATH for tools.
+    lib_dirs: list[str] = []
+    if build_src.is_dir():
+        for so in sorted(build_src.rglob("*.so*")):
+            d = str(so.parent)
+            if d not in lib_dirs:
+                lib_dirs.append(d)
+    # Nix store lib directories (buildTools packages like pcre2, openssl, zlib)
+    nix_store = Path("/nix/store")
+    if nix_store.is_dir():
+        for lib_dir in sorted(nix_store.rglob("lib")):
+            if lib_dir.is_dir() and any(lib_dir.glob("*.so*")):
+                lib_dirs.append(str(lib_dir.resolve()))
+    for d in lib_dirs:
+        env["LD_LIBRARY_PATH"] = f"{d}:{env.get("LD_LIBRARY_PATH", os.environ.get("LD_LIBRARY_PATH", ""))}"
     return env
 
 
