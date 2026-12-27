@@ -289,6 +289,12 @@ class FetchStage(Stage):
                 if proc.returncode != 0:
                     return StageResult(self.name, StageStatus.FAILED, f"download failed: {proc.stderr[-400:]}")
                 digest = sha256_file(archive)
+                pinned = recipe.source.sha256
+                if pinned and digest != pinned:
+                    return StageResult(
+                        self.name, StageStatus.FAILED,
+                        f"checksum mismatch: pinned={pinned} computed={digest}",
+                    )
                 extract_dir = source_dir.parent / f"{source_dir.name}.extract"
                 if extract_dir.exists():
                     shutil.rmtree(extract_dir)

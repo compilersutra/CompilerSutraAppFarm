@@ -195,6 +195,7 @@ class SourceSpec(BaseModel):
     ref: str = ""
     subdir: str | None = None
     kind: str | None = None  # "git" (default) or "archive"
+    sha256: str | None = None  # pinned archive checksum; verified on fetch
 
 
 class ToolchainOverride(BaseModel):
