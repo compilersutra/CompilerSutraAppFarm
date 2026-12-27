@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -226,6 +227,33 @@ def _ensure_configure(build_root: Path, env: dict[str, str], log: Path) -> str |
             if proc.returncode != 0:
                 return f"{' '.join(cmd)} failed: {proc.stderr[-400:]}"
     return "no configure script and could not generate one"
+
+
+def _ensure_cmake_minimum_required(build_root: Path) -> None:
+    """Bump cmake_minimum_required to >= 3.5 for CMake 4 compatibility.
+
+    CMake 4 rejects legacy cmake_minimum_required(VERSION < 3.5). Patch in place
+    so legacy recipes configure without source edits.
+    """
+    cmake_lists = build_root / "CMakeLists.txt"
+    if not cmake_lists.is_file():
+        return
+    text = cmake_lists.read_text(encoding="utf-8", errors="replace")
+
+    def _bump(match: re.Match[str]) -> str:
+        version = match.group(1)
+        try:
+            major = int(version.split(".")[0])
+            minor = int(version.split(".")[1]) if "." in version else 0
+        except ValueError:
+            return match.group(0)
+        if major < 3 or (major == 3 and minor < 5):
+            return match.group(0).replace(version, "3.5")
+        return match.group(0)
+
+    new_text = re.sub(r"cmake_minimum_required\s*\(\s*VERSION\s*([0-9.]+)\s*\)", _bump, text, flags=re.IGNORECASE)
+    if new_text != text:
+        cmake_lists.write_text(new_text, encoding="utf-8")
 
 
 class FetchStage(Stage):
@@ -527,6 +555,7 @@ class BuildStage(Stage):
                     return StageResult(self.name, StageStatus.FAILED, f"make failed: {proc.stderr[-500:]}")
 
             elif system == "cmake":
+                _ensure_cmake_minimum_required(build_root)
                 bdir = build_root / "build"
                 cmake_args = [
                     "cmake",
