@@ -23,7 +23,7 @@ class Check:
 
 def _which(cmd: str) -> Check:
     path = shutil.which(cmd)
-    required = cmd in {"git", "cmake", "make", "curl", "python3"}
+    required = cmd in {"git", "cmake", "make", "curl", "python3", "meson"}
     if path:
         return Check(cmd, True, required, path)
     return Check(cmd, False, required, "not on PATH")
@@ -70,7 +70,9 @@ def run_doctor(root: Path) -> list[Check]:
         _which("clang"),
         _which("gcc"),
         _which("autoreconf"),
+        _which("automake"),
         _which("meson"),
+        _which("glibtoolize"),
         _which("nasm"),
         _which("qemu-aarch64"),
         _which("csperf"),
