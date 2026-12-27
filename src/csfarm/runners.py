@@ -215,6 +215,12 @@ def _ensure_configure(build_root: Path, env: dict[str, str], log: Path) -> str |
         if (build_root / "configure").is_file():
             return None
     if configure_ac.is_file() or configure_in.is_file():
+        # libtoolize (GNU) / glibtoolize (macOS Homebrew) generates libtool m4
+        # macros needed by autoreconf; LT_INIT requires them on macOS.
+        for lt in ("glibtoolize", "libtoolize"):
+            if shutil.which(lt):
+                proc = _run([lt, "--force"], cwd=build_root, env=env, timeout=300, log_path=log)
+                break
         for cmd in (
             ["autoreconf", "-fi"],
             ["autoconf"],
