@@ -18,7 +18,7 @@
       [
         "sh",
         "-c",
-        "set -e\nmake defconfig\n# Disable features that break with modern kernel headers / -Werror\nsed -i.bak \\\n  -e 's/^CONFIG_WERROR=y/# CONFIG_WERROR is not set/' \\\n  -e 's/^CONFIG_TC=y/# CONFIG_TC is not set/' \\\n  -e 's/^CONFIG_FEATURE_TC_INGRESS=y/# CONFIG_FEATURE_TC_INGRESS is not set/' \\\n  .config\nrm -f .config.bak\nprintf '%s\\n' 'CONFIG_WERROR=n' >> .config\nmake olddefconfig || make oldconfig </dev/null || true\ngrep -E 'CONFIG_WERROR|CONFIG_TC=' .config || true\nmake -j\"$(nproc)\" SKIP_STRIP=y\n"
+        "set -e\nmake defconfig\n# Disable features that break with modern kernel headers / -Werror\nsed -i.bak -e 's/^CONFIG_WERROR=y/# CONFIG_WERROR is not set/' -e 's/^CONFIG_TC=y/# CONFIG_TC is not set/' -e 's/^CONFIG_FEATURE_TC_INGRESS=y/# CONFIG_FEATURE_TC_INGRESS is not set/' .config\nrm -f .config.bak\nprintf '%s\\n' 'CONFIG_WERROR=n' >> .config\nmake olddefconfig || make oldconfig </dev/null || true\ngrep -E 'CONFIG_WERROR|CONFIG_TC=' .config || true\nmake -j\"$(nproc)\" SKIP_STRIP=y\n"
       ]
     ],
     "platforms": [
