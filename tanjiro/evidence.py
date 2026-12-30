@@ -39,7 +39,9 @@ class EvidenceItem:
     status: EvidenceStatus = EvidenceStatus.NOT_RUN
     detail: str = ""
     test_module: str = ""
+    test_node: str = ""
     evidence_path: str | None = None
+    executed: bool = False
 
     def mark(self, status: EvidenceStatus, detail: str = "") -> EvidenceItem:
         self.status = status
@@ -54,41 +56,51 @@ class EvidenceItem:
             "status": self.status.value,
             "detail": self.detail,
             "test_module": self.test_module,
+            "test_node": self.test_node,
             "evidence_path": self.evidence_path,
+            "executed": self.executed,
         }
 
 
-# Item id -> definition. Order is stable for reporting.
+# Item id -> definition. Each maps to a proving test node in the A-F
+# guarantee suite so execution runs exactly the test that proves the item.
+_PROOF = "tests/tanjiro/test_l5_af_guarantees.py"
 ITEMS: dict[str, EvidenceItem] = {
     "A": EvidenceItem(
         "A",
         "Run-scoped workspace isolation",
-        test_module="tests/tanjiro/test_l4_real_isolation.py",
+        test_module=_PROOF,
+        test_node="test_a_workspace_isolation_no_leak",
     ),
     "B": EvidenceItem(
         "B",
         "Fetch-cache locking and recovery",
-        test_module="tests/tanjiro/test_l4_cache.py",
+        test_module=_PROOF,
+        test_node="test_b_cache_concurrent_one_winner_and_no_partial",
     ),
     "C": EvidenceItem(
         "C",
         "Run-scoped reports",
-        test_module="tests/tanjiro/test_l3_reports.py",
+        test_module=_PROOF,
+        test_node="test_c_reports_are_run_scoped_no_merge",
     ),
     "D": EvidenceItem(
         "D",
         "Cleanup and retention",
-        test_module="tests/tanjiro/test_l4_cleanup.py",
+        test_module=_PROOF,
+        test_node="test_d_cleanup_preserves_protected_and_refuses_unowned",
     ),
     "E": EvidenceItem(
         "E",
         "Environment isolation",
-        test_module="tests/tanjiro/test_l2_failure_injection.py",
+        test_module=_PROOF,
+        test_node="test_e_env_isolation_no_leak_and_overlay",
     ),
     "F": EvidenceItem(
         "F",
         "Concurrent recipe execution",
-        test_module="tests/tanjiro/test_l4_concurrency.py",
+        test_module=_PROOF,
+        test_node="test_f_concurrent_execution_isolated_and_correct",
     ),
 }
 
@@ -118,20 +130,59 @@ class QualityEvidence:
         item = self.items.get(item_id)
         if item is None:
             raise KeyError(f"unknown evidence item: {item_id}")
+        # A bare record is a claim, not evidence: it does not mark the item as
+        # executed, so it can never by itself produce an overall PASS.
         item.mark(status, detail)
+        item.executed = False
         return item
+
+    def _default_runner(self, item_id: str) -> EvidenceStatus:
+        import subprocess
+        import sys
+
+        module = self.items[item_id].test_module
+        if not module or not _test_exists(module):
+            return EvidenceStatus.MISSING
+        target = module
+        if self.items[item_id].test_node:
+            target = f"{module}::{self.items[item_id].test_node}"
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", target, "-q"],
+            capture_output=True,
+            text=True,
+        )
+        return EvidenceStatus.PASS if proc.returncode == 0 else EvidenceStatus.FAIL
+
+    def execute(self, item_id: str, runner=None) -> EvidenceItem:
+        """Run the item's mapped test and record the real result.
+
+        ``runner`` receives the item id and returns an EvidenceStatus; the
+        default runner executes the mapped pytest module. Only an executed item
+        can contribute a PASS to the aggregate, so a caller cannot mark all
+        items PASS without running the tests.
+        """
+        item = self.items[item_id]
+        runner = runner or self._default_runner
+        status = runner(item_id)
+        item.status = status
+        item.executed = True
+        return item
+
+    def execute_all(self, runner=None) -> "QualityEvidence":
+        runner = runner or self._default_runner
+        for item_id in self.items:
+            self.execute(item_id, runner)
+        return self
 
     def item(self, item_id: str) -> EvidenceItem | None:
         item = self.items.get(item_id)
         if item is None:
             return None
         status = self._resolve_status(item_id)
-        # Each item reports on its own: a missing test module forces MISSING
-        # even when the caller recorded PASS. Return a resolved copy so the
-        # stored claim is preserved but the reported status is honest.
+        # Report the honest resolved status, preserving the stored claim.
         if status != item.status:
             return EvidenceItem(
-                item.id, item.name, status, item.detail, item.test_module, item.evidence_path
+                item.id, item.name, status, item.detail, item.test_module, item.evidence_path, item.executed
             )
         return item
 
@@ -140,6 +191,10 @@ class QualityEvidence:
         # A missing test module can never produce PASS; it is MISSING.
         if not item.test_module or not _test_exists(item.test_module):
             return EvidenceStatus.MISSING
+        # An unexecuted item (e.g. a bare record(PASS) claim) is NOT_RUN and
+        # never counts as a PASS in the aggregate.
+        if not item.executed:
+            return EvidenceStatus.NOT_RUN
         return item.status
 
     def aggregate(self) -> dict[str, Any]:

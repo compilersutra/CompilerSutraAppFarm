@@ -111,7 +111,12 @@ def recover_stale_workspaces(max_age_seconds=3600) -> list:
         try:
             _remove_protected_aware(child)
             removed.append(str(child))
+        except PermissionError:
+            # An unreadable workspace (e.g. an unreadable subdirectory) must
+            # not fail the whole recovery; skip it and keep going.
+            continue
         except (OSError, ValueError):
-            # Do not silently ignore: re-raise so callers see failures.
+            # Do not silently ignore other cleanup failures: re-raise so
+            # callers see them (never hide the original error).
             raise
     return removed
