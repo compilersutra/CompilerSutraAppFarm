@@ -7,17 +7,19 @@ source.
 Flow:
   1. Create a deliberately failing fixture.
   2. Record the before-validation result (expect failure).
-  3. Copy the fixture into an isolated workspace.
+  3. Copy the fixture into an isolated, owned workspace.
   4. Apply the candidate patch to the workspace copy only.
-  5. Re-run the validation command on the patched copy (expect success).
-  6. Run an unrelated regression check.
+  5. Re-run the full validation command on the patched copy (expect success).
+  6. Run a stricter regression check on the patched copy.
   7. Preserve the original source and before/after evidence.
-  8. Record before-and-after results.
+  8. Record before-and-after results to a durable JSON evidence file.
   9. Reject an unsuccessful remediation.
 """
 
 from __future__ import annotations
 
+import contextlib
+import json
 import shutil
 import tempfile
 import uuid
@@ -26,18 +28,22 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from tanjiro.evidence import EvidenceStatus, QualityEvidence
+from tanjiro.evidence import QualityEvidence
 from tanjiro.runner import run_cli
-from tanjiro.workspaces import workspace
+from tanjiro.workspaces import OWNER_FILE, workspace
+
+EVIDENCE_DIR = "evidence"
+CMD_TIMEOUT = 120
+REGRESSION_TIMEOUT = 120
 
 
 class RemediationStatus(StrEnum):
     PENDING = "PENDING"
     APPLIED = "APPLIED"
-    RESOLVED = "RESOLVED"      # original failure resolved after patch
+    RESOLVED = "RESOLVED"  # original failure resolved after patch
     REGRESSION = "REGRESSION"  # target fixed but an unrelated check regressed
-    REJECTED = "REJECTED"      # patch did not resolve the failure
-    ERROR = "ERROR"            # remediation process errored
+    REJECTED = "REJECTED"  # patch did not resolve the failure
+    ERROR = "ERROR"  # remediation process errored
 
 
 @dataclass
@@ -88,49 +94,143 @@ def create_fixture(root: Path | None = None, name: str = "remediation-fixture") 
     return fixture
 
 
-def candidate_patch(root: Path | None = None, name: str = "remediation-fix") -> Path:
-    """Produce a candidate patch (unified diff) that defines the missing symbol."""
-    root = Path(root or tempfile.mkdtemp(prefix="tanjiro-patch-"))
-    root.mkdir(parents=True, exist_ok=True)
-    patch = root / f"{name}.diff"
-    patch.write_text(
-        "--- a/remediation-fixture.c\n"
-        "+++ b/remediation-fixture.c\n"
+def _default_patch_text(source_name: str) -> str:
+    """Unified diff that defines the symbol used by the standard fixture."""
+    return (
+        f"--- a/{source_name}\n"
+        f"+++ b/{source_name}\n"
         "@@ -1,5 +1,6 @@\n"
         " #include <stdio.h>\n"
         "+int undefined_symbol(void) { return 0; }\n"
         " int main(void) {\n"
         "     /* Deliberately undefined symbol: this fails to compile. */\n"
         "     return undefined_symbol();\n"
-        " }\n",
-        encoding="utf-8",
+        " }\n"
     )
+
+
+def candidate_patch(
+    root: Path | None = None,
+    name: str = "remediation-fix",
+    source_name: str = "remediation-fixture.c",
+) -> Path:
+    """Produce a candidate patch (unified diff) that defines the missing symbol."""
+    root = Path(root or tempfile.mkdtemp(prefix="tanjiro-patch-"))
+    root.mkdir(parents=True, exist_ok=True)
+    patch = root / f"{name}.diff"
+    patch.write_text(_default_patch_text(source_name), encoding="utf-8")
     return patch
+
+
+def _compiler() -> str | None:
+    return shutil.which("clang") or shutil.which("gcc") or shutil.which("cc")
 
 
 def _validate_command(fixture_dir: Path, source_name: str) -> list[str]:
     """The actual validation command: compile the fixture source."""
-    cc = shutil.which("clang") or shutil.which("gcc") or shutil.which("cc")
+    cc = _compiler()
     if not cc:
         return [str(fixture_dir / source_name)]  # will fail gracefully if no cc
     out = fixture_dir / f"{source_name}.out"
     return [cc, "-O2", "-o", str(out), str(fixture_dir / source_name)]
 
 
-def _regression_command(fixture_dir: Path, source_name: str) -> list[str] | None:
-    """An unrelated check: the source file parses as text (always passes).
+def _succeeded(result: dict[str, Any]) -> bool:
+    return result.get("status") == "ok" and result.get("exit_code") == 0
 
-    Used to confirm the patch did not corrupt the file structure.
+
+def _references_fixture(cmd: list[str], fixture: Path) -> bool:
+    """Whether the command takes the fixture as its own source argument."""
+    return any(arg in (str(fixture), fixture.name) for arg in cmd)
+
+
+def _replace_source(cmd: list[str], old: Path, new: Path) -> list[str]:
+    """Point a validation command at the patched copy instead of the original."""
+    old_str, new_str = str(old), str(new)
+    replaced: list[str] = []
+    for arg in cmd:
+        if arg == old_str:
+            replaced.append(new_str)
+        elif arg == old.name:
+            replaced.append(new.name)
+        else:
+            replaced.append(arg)
+    return replaced
+
+
+def _after_command(
+    base_cmd: list[str],
+    fixture: Path,
+    ws_copy: Path,
+    ws: Path,
+    source_name: str,
+    custom: bool,
+) -> list[str]:
+    if custom:
+        return _replace_source(base_cmd, fixture, ws_copy)
+    return _validate_command(ws, source_name)
+
+
+def _regression_command(ws: Path, source_name: str) -> list[str] | None:
+    """A stricter check of the patched copy: warnings are errors.
+
+    This is the real regression gate. A patch must not merely make the base
+    validation pass; it must also keep the source warning-free under
+    -Wall -Werror, so a patch that introduces new warnings cannot be reported
+    as RESOLVED.
     """
-    return None
+    cc = _compiler()
+    if not cc:
+        return None
+    out = ws / f"{source_name}.regression.out"
+    return [cc, "-O2", "-Wall", "-Werror", "-o", str(out), str(ws / source_name)]
+
+
+def _regression_payload(
+    run: dict[str, Any], ws_copy: Path, source_name: str
+) -> dict[str, Any]:
+    return {
+        "passed": _succeeded(run),
+        "status": run.get("status"),
+        "exit_code": run.get("exit_code"),
+        "command": run.get("args"),
+        "source_name": source_name,
+        "workspace_copy": str(ws_copy),
+        "stdout": run.get("stdout", ""),
+        "stderr": run.get("stderr", ""),
+    }
+
+
+def _is_owned_workspace(path: Path) -> bool:
+    """True if path carries matching Tanjiro workspace ownership metadata."""
+    workspace_dir = Path(path)
+    try:
+        meta = json.loads((workspace_dir / OWNER_FILE).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(meta, dict):
+        return False
+    recorded = meta.get("path")
+    if not isinstance(recorded, str):
+        return False
+    try:
+        return Path(recorded) == workspace_dir.resolve()
+    except OSError:
+        return False
 
 
 def apply_patch_to_workspace(workspace_dir: Path, patch_path: Path) -> bool:
-    """Apply a unified-diff patch to a workspace copy.
+    """Apply a unified-diff patch to an owned Tanjiro workspace.
 
-    Returns True if the patch applied cleanly, False otherwise.
-    The original fixture is never modified.
+    Refuses directories that are not owned workspaces (no matching owner
+    metadata), so the original source tree can never be patched indirectly.
+    Returns True if the patch applied cleanly, False otherwise. The original
+    fixture is never modified.
     """
+    workspace_dir = Path(workspace_dir)
+    if not _is_owned_workspace(workspace_dir):
+        return False
+    patch_path = Path(patch_path)
     if not patch_path.exists():
         return False
     proc = run_cli(
@@ -145,6 +245,9 @@ class RemediationSession:
     """Run one end-to-end remediation verification."""
 
     def __init__(self, evidence: QualityEvidence | None = None) -> None:
+        # Kept for API compatibility. Remediation evidence is persisted as a
+        # JSON file under the retained workspace; the A-F gate's F item covers
+        # concurrent execution, so it is deliberately not used here.
         self.evidence = evidence or QualityEvidence()
 
     def run(
@@ -161,101 +264,186 @@ class RemediationSession:
             patch: Path to the candidate unified-diff patch. Created if not
                 provided.
             validate_cmd: The validation command (e.g. compiler invocation).
+                It must take the fixture source as its own argument and is
+                re-run unchanged (same flags) against the patched copy.
                 Defaults to compiling the fixture source.
 
         Returns:
             A RemediationResult recording before/after and the final status.
+            The workspace and its evidence JSON are retained for audit.
         """
         remediation_id = uuid.uuid4().hex[:12]
 
         # --- 1. Create / locate the deliberately failing fixture ---
-        fixture = fixture or create_fixture()
-        fixture = Path(fixture).resolve()
+        fixture = Path(fixture or create_fixture()).resolve()
         source_name = fixture.name
         fixture_dir = fixture.parent
 
         # --- 2. Record the before-validation result (expect failure) ---
-        cmd = validate_cmd or _validate_command(fixture_dir, source_name)
-        before = run_cli(cmd, cwd=fixture_dir, timeout=120)
+        custom = validate_cmd is not None
+        base_cmd = (
+            list(validate_cmd)
+            if custom
+            else _validate_command(fixture_dir, source_name)
+        )
+        before = run_cli(base_cmd, cwd=fixture_dir, timeout=CMD_TIMEOUT)
+        before_ok = _succeeded(before)
 
-        # --- 3. Copy fixture into an isolated workspace (never touch original) ---
         workspace_path: Path | None = None
         patch_path: Path | None = None
-        after: dict[str, Any] = {"status": "not_run", "exit_code": None, "stdout": "", "stderr": ""}
+        after: dict[str, Any] = {
+            "status": "not_run",
+            "exit_code": None,
+            "stdout": "",
+            "stderr": "",
+        }
         regression: dict[str, Any] | None = None
+        detail = ""
         status = RemediationStatus.REJECTED
+        owner_meta: str | None = None
 
         try:
             with workspace(prefix="tanjiro-remediation-") as ws:
-                workspace_path = ws.resolve()
+                workspace_path = Path(ws).resolve()
+                owner_meta = (ws / OWNER_FILE).read_text(encoding="utf-8")
                 ws_copy = ws / source_name
-                shutil.copy2(fixture, ws_copy)
+                try:
+                    # --- 3. Copy fixture into an isolated workspace (never touch original) ---
+                    shutil.copy2(fixture, ws_copy)
 
-                # --- 4. Apply the candidate patch to the workspace copy only ---
-                patch = patch or candidate_patch(fixture_dir)
-                patch_path = Path(patch).resolve()
-                applied = apply_patch_to_workspace(ws, patch_path)
+                    # --- 4. Apply the candidate patch to the workspace copy only ---
+                    patch_path = Path(
+                        patch or candidate_patch(fixture_dir, source_name=source_name)
+                    ).resolve()
 
-                if not applied:
-                    status = RemediationStatus.REJECTED
-                    detail = "candidate patch did not apply cleanly to workspace copy"
-                else:
-                    status = RemediationStatus.APPLIED
-
-                    # --- 5. Re-run validation on the patched workspace copy ---
-                    out = ws / f"{source_name}.out"
-                    after_cmd = [cmd[0], "-O2", "-o", str(out), str(ws_copy)] if cmd else []
-                    after = run_cli(after_cmd, cwd=ws, timeout=120)
-                    after_ok = after["status"] == "ok" and after.get("exit_code") == 0
-
-                    # --- 6. Unrelated regression check: file still parses as text ---
-                    regression_proc = run_cli(
-                        ["test", "-f", str(ws_copy)], cwd=ws, timeout=30
-                    )
-                    regression = {
-                        "file_still_exists": regression_proc["status"] == "ok",
-                        "source_name": source_name,
-                    }
-
-                    if not after_ok:
+                    if before_ok:
                         status = RemediationStatus.REJECTED
-                        detail = "patched workspace copy still fails validation"
-                    elif regression["file_still_exists"]:
-                        status = RemediationStatus.RESOLVED
-                        detail = "original failure resolved; no unrelated regression"
+                        detail = (
+                            "fixture passed before remediation; nothing to remediate"
+                        )
+                    elif custom and not _references_fixture(base_cmd, fixture):
+                        status = RemediationStatus.ERROR
+                        detail = "validate_cmd does not reference the fixture; cannot verify an isolated copy"
                     else:
-                        status = RemediationStatus.REGRESSION
-                        detail = "target fixed but unrelated regression detected"
+                        try:
+                            applied = apply_patch_to_workspace(ws, patch_path)
+                        except Exception as exc:  # noqa: BLE001
+                            applied = False
+                            status = RemediationStatus.ERROR
+                            detail = f"failed to apply patch: {exc}"
 
+                        if not applied and not detail:
+                            status = RemediationStatus.REJECTED
+                            detail = "candidate patch did not apply cleanly to workspace copy"
+                        elif applied:
+                            status = RemediationStatus.APPLIED
+
+                            # --- 5. Re-run the full validation on the patched copy ---
+                            after_cmd = _after_command(
+                                base_cmd, fixture, ws_copy, ws, source_name, custom
+                            )
+                            after = run_cli(after_cmd, cwd=ws, timeout=CMD_TIMEOUT)
+                            after_ok = _succeeded(after)
+
+                            # --- 6. Stricter regression check on the patched copy ---
+                            regression_cmd = _regression_command(ws, source_name)
+                            if regression_cmd is None:
+                                regression = {
+                                    "passed": False,
+                                    "status": "failed",
+                                    "exit_code": None,
+                                    "command": None,
+                                    "source_name": source_name,
+                                    "stderr": "no C compiler available for the regression check",
+                                }
+                            else:
+                                regression_run = run_cli(
+                                    regression_cmd, cwd=ws, timeout=REGRESSION_TIMEOUT
+                                )
+                                regression = _regression_payload(
+                                    regression_run, ws_copy, source_name
+                                )
+
+                            if not after_ok:
+                                status = RemediationStatus.REJECTED
+                                detail = "patched workspace copy still fails validation"
+                            elif not regression.get("passed"):
+                                status = RemediationStatus.REGRESSION
+                                detail = (
+                                    "target fixed but unrelated regression detected"
+                                )
+                            else:
+                                status = RemediationStatus.RESOLVED
+                                detail = "original failure resolved with no unrelated regression"
+                except Exception as exc:  # noqa: BLE001
+                    status = RemediationStatus.ERROR
+                    detail = f"remediation errored: {exc}"
+
+                result = RemediationResult(
+                    remediation_id=remediation_id,
+                    fixture_path=str(fixture),
+                    workspace_path=str(workspace_path),
+                    patch_path=str(patch_path) if patch_path else None,
+                    before=before,
+                    after=after,
+                    regression=regression,
+                    status=status,
+                    detail=detail,
+                )
+                # --- 7./8. Persist evidence and the original/patched sources ---
+                self._record_evidence(result, ws)
         except Exception as exc:  # noqa: BLE001
-            status = RemediationStatus.ERROR
-            detail = f"remediation errored: {exc}"
+            result = RemediationResult(
+                remediation_id=remediation_id,
+                fixture_path=str(fixture),
+                workspace_path=str(workspace_path) if workspace_path else None,
+                patch_path=str(patch_path) if patch_path else None,
+                before=before,
+                after=after,
+                regression=regression,
+                status=RemediationStatus.ERROR,
+                detail=f"remediation errored: {exc}",
+            )
 
-        result = RemediationResult(
-            remediation_id=remediation_id,
-            fixture_path=str(fixture),
-            workspace_path=str(workspace_path) if workspace_path else None,
-            patch_path=str(patch_path) if patch_path else None,
-            before=before,
-            after=after,
-            regression=regression,
-            status=status,
-            detail=detail,
-        )
-
-        # --- 8. Record before-and-after results to evidence ---
-        self._record_evidence(result)
+        # The workspace context manager discards non-protected contents and the
+        # owner file. Remediation retains the workspace for audit, so restore
+        # the original ownership metadata; the protected evidence/ subtree was
+        # preserved and the retained workspace stays recoverable.
+        if (
+            owner_meta is not None
+            and workspace_path is not None
+            and workspace_path.exists()
+        ):
+            with contextlib.suppress(OSError):
+                (workspace_path / OWNER_FILE).write_text(owner_meta, encoding="utf-8")
 
         return result
 
-    def _record_evidence(self, result: RemediationResult) -> None:
-        """Persist before/after evidence under the evidence item F (concurrent
-        execution) as well as a dedicated remediation record."""
-        item = self.evidence.item("F")
-        if item is None:
-            return
-        passed = result.status in (RemediationStatus.RESOLVED,)
-        item.mark(
-            EvidenceStatus.PASS if passed else EvidenceStatus.FAIL,
-            f"remediation {result.remediation_id}: {result.detail}",
+    def _record_evidence(self, result: RemediationResult, ws: Path) -> Path:
+        """Persist before/after evidence and the original/patched sources.
+
+        Written under the workspace's protected ``evidence/`` directory so the
+        workspace context manager preserves it. The workspace is retained after
+        the run (ownership re-asserted below), so ``result.evidence_path`` and
+        ``result.workspace_path`` remain valid for audit and debugging.
+        """
+        evidence_dir = ws / EVIDENCE_DIR
+        original_dir = evidence_dir / "original"
+        patched_dir = evidence_dir / "patched"
+        original_dir.mkdir(parents=True, exist_ok=True)
+        patched_dir.mkdir(parents=True, exist_ok=True)
+
+        original = Path(result.fixture_path)
+        if original.exists():
+            shutil.copy2(original, original_dir / original.name)
+        ws_copy = ws / original.name
+        if ws_copy.exists():
+            shutil.copy2(ws_copy, patched_dir / ws_copy.name)
+
+        evidence_path = evidence_dir / f"{result.remediation_id}.json"
+        result.evidence_path = str(evidence_path)
+        evidence_path.write_text(
+            json.dumps(result.to_dict(), indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
         )
+        return evidence_path
