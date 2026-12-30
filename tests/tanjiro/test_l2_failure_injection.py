@@ -92,3 +92,119 @@ def test_timeout_kills_grandchild_process(tmp_path):
         raise AssertionError(f"grandchild process {gc_pid} survived timeout")
     except ProcessLookupError:
         pass  # Good — grandchild was killed
+
+
+def test_large_stdout():
+    """Large stdout is bounded in memory and flagged as truncated."""
+    big = "A" * 5000
+    r = run_cli([sys.executable, "-c", f"print('{big}')"], max_output=100)
+    assert r["status"] == "ok"
+    assert len(r["stdout"]) <= 120  # 100 + truncation marker
+    assert r["stdout_truncated"] is True
+    assert r["truncated"] is True
+    assert "truncated" in r["stdout"]
+
+def test_large_stderr():
+    """Large stderr is bounded in memory and flagged as truncated."""
+    big = "B" * 5000
+    r = run_cli([sys.executable, "-c", f"import sys; print('{big}', file=sys.stderr)"], max_output=100)
+    assert r["status"] == "ok"
+    assert len(r["stderr"]) <= 120
+    assert r["stderr_truncated"] is True
+    assert r["truncated"] is True
+
+def test_no_truncation_small_output():
+    """Small output is not truncated."""
+    r = run_cli([sys.executable, "-c", "print('small')"])
+    assert r["status"] == "ok"
+    assert r["stdout"] == "small\n"
+    assert r["stdout_truncated"] is False
+    assert r["stderr_truncated"] is False
+    assert r["truncated"] is False
+
+def test_log_path_writes_full_output(tmp_path):
+    """When log_path is given, the complete (untruncated) output is written to the log."""
+    log = tmp_path / "output.log"
+    big = "C" * 5000
+    r = run_cli([sys.executable, "-c", f"print('{big}')"], max_output=100, log_path=log)
+    assert r["status"] == "ok"
+    assert r["stdout_truncated"] is True
+    assert r["log_path"] == str(log)
+    assert log.exists()
+    content = log.read_text()
+    assert big in content  # full output preserved in log
+    assert "truncated_stdout=True" in content
+
+def test_log_path_none_by_default():
+    """log_path defaults to None and is returned as None."""
+    r = run_cli([sys.executable, "-c", "print('hi')"])
+    assert r["log_path"] is None
+
+def test_truncation_metadata_on_timeout():
+    """Truncation metadata is recorded even on timeout."""
+    big = "D" * 5000
+    r = run_cli([sys.executable, "-u", "-c", f"print('{big}', flush=True); import time; time.sleep(10)"], timeout=1, max_output=100)
+    assert r["status"] == "timeout"
+    assert r["stdout_truncated"] is True
+    assert r["truncated"] is True
+
+
+def test_missing_exe_records_error_in_stderr():
+    """Missing executable records the error in stderr instead of silently losing it."""
+    r = run_cli(["/definitely/missing"])
+    assert r["status"] == "failed"
+    assert r["stderr"] != ""  # error message preserved
+
+
+def test_env_overlay_preserves_unrelated_parent_variables():
+    """Overlay mode (default) keeps unrelated parent variables."""
+    os.environ["TANJIRO_PARENT_ONLY"] = "keep_me"
+    try:
+        r = run_cli(
+            [
+                sys.executable,
+                "-c",
+                "import os; print(os.environ.get('TANJIRO_PARENT_ONLY', 'MISSING')); "
+                "print(os.environ.get('TANJIRO_OVERLAY_ONLY', 'MISSING'))",
+            ],
+            env={"TANJIRO_OVERLAY_ONLY": "val"},
+        )
+        assert r["status"] == "ok"
+        lines = r["stdout"].splitlines()
+        assert lines[0] == "keep_me"          # unrelated parent var survives
+        assert lines[1] == "val"              # overlay var added
+    finally:
+        del os.environ["TANJIRO_PARENT_ONLY"]
+
+
+def test_isolated_env_does_not_leak_parent_variables():
+    """Isolated env (isolated=True) replaces os.environ: no parent leakage."""
+    os.environ["TANJIRO_PARENT_ONLY"] = "secret_value"
+    try:
+        r = run_cli(
+            [
+                sys.executable,
+                "-c",
+                "import os; print(os.environ.get('TANJIRO_PARENT_ONLY', 'MISSING')); "
+                "print(os.environ.get('OTHER_VAR', 'MISSING'))",
+            ],
+            env={"OTHER_VAR": "val"},
+            isolated=True,
+        )
+        assert r["status"] == "ok"
+        lines = r["stdout"].splitlines()
+        assert lines[0] == "MISSING"          # parent-only var does NOT leak
+        assert lines[1] == "val"              # provided var is present
+    finally:
+        del os.environ["TANJIRO_PARENT_ONLY"]
+
+
+def test_isolated_env_has_no_parent_path():
+    """Isolated env does not inherit parent PATH; provided env is exact."""
+    r = run_cli(
+        [sys.executable, "-c", "import os; print(os.environ.get('PATH', 'MISSING'))"],
+        env={"SOME_VAR": "x"},
+        isolated=True,
+    )
+    assert r["status"] == "ok"
+    assert r["stdout"].strip() == "MISSING"

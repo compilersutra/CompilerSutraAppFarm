@@ -12,8 +12,8 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 
-# Host / Docker / QEMU / bare metal — keep small and explicit.
-KNOWN_RUNNERS = frozenset({"host", "docker", "qemu-user", "hw"})
+# Host / Docker / QEMU / bare metal / remote ADB device — keep small and explicit.
+KNOWN_RUNNERS = frozenset({"host", "docker", "qemu-user", "hw", "adb"})
 
 _ISA_ALIASES = {
     "x86_64": "x86_64",

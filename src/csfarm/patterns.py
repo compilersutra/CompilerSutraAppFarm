@@ -241,6 +241,8 @@ class StageStatus(StrEnum):
     SKIPPED = "skipped"
     OK = "ok"
     FAILED = "failed"
+    TIMEOUT = "timeout"
+    UNAVAILABLE = "unavailable"
 
 
 @dataclass

@@ -79,7 +79,7 @@ class ResolvedCompileJob:
     emulated: bool = False
     backend: str = "cpu"
     requires: tuple[str, ...] = ()
-    status: str = "ok"  # ok | unavailable | failed
+    status: str = "ok"  # ok | unavailable | failed | timeout
     source: dict[str, object] = field(default_factory=dict)
     source_checksum: str = UNAVAILABLE
     measurement_type: str = "correctness"
