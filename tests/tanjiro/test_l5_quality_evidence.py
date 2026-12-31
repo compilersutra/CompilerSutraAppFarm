@@ -18,8 +18,8 @@ def _execute(
 
 def test_each_item_reports_independently():
     ev = QualityEvidence()
-    ev.record("A", EvidenceStatus.PASS, "two runs isolated")
-    ev.record("B", EvidenceStatus.FAIL, "lock timed out")
+    ev.record("A", EvidenceStatus.NOT_RUN, "two runs isolated")
+    ev.record("B", EvidenceStatus.NOT_RUN, "lock timed out")
     ev.record("C", EvidenceStatus.NOT_RUN)
     _execute(
         ev,
@@ -51,12 +51,33 @@ def test_supported_statuses():
         assert ev.item("A").status == status
 
 
+def test_record_rejects_pass_and_fail():
+    """record() must not allow PASS/FAIL; only execute() can set those."""
+    ev = QualityEvidence()
+    for status in (EvidenceStatus.PASS, EvidenceStatus.FAIL):
+        try:
+            ev.record("A", status, "should not be allowed")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"record() accepted {status.value} without execution")
+    # record(NOT_RUN) and record(MISSING) are fine.
+    ev.record("A", EvidenceStatus.NOT_RUN)
+    assert ev.items["A"].status == EvidenceStatus.NOT_RUN
+    assert ev.items["A"].executed is False
+    # record(MISSING) is accepted as a claim; resolution depends on test module.
+    ev.items["B"].test_module = "tests/tanjiro/does_not_exist.py"
+    ev.record("B", EvidenceStatus.MISSING)
+    assert ev.items["B"].status == EvidenceStatus.MISSING
+    assert ev.items["B"].executed is False
+
+
 def test_missing_test_never_passes():
     ev = QualityEvidence()
-    # point A at a nonexistent test module then force PASS via record;
+    # point A at a nonexistent test module then record NOT_RUN;
     # aggregate must still treat it as MISSING because the test is absent.
     ev.items["A"].test_module = "tests/tanjiro/does_not_exist.py"
-    ev.record("A", EvidenceStatus.PASS, "claimed")
+    ev.record("A", EvidenceStatus.NOT_RUN, "claimed")
     agg = ev.aggregate()
     assert agg["items"]["A"]["status"] == "MISSING"
     assert agg["summary"]["missing"] >= 1
@@ -64,10 +85,12 @@ def test_missing_test_never_passes():
 
 
 def test_bare_record_all_pass_is_not_overall_pass():
-    """The false-PASS guard: recording PASS without executing yields FAIL, not PASS."""
+    """The false-PASS guard: record() rejects PASS/FAIL, so nothing can be
+    marked PASS without execute() running the mapped test. All items stay
+    NOT_RUN, so overall is FAIL."""
     ev = QualityEvidence()
     for item_id in ev.items:
-        ev.record(item_id, EvidenceStatus.PASS, "claimed without running")
+        ev.record(item_id, EvidenceStatus.NOT_RUN, "claimed without running")
     agg = ev.aggregate()
     assert agg["overall"] == "FAIL"
     assert agg["green"] == 0

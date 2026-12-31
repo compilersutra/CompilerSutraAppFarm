@@ -139,8 +139,15 @@ class QualityEvidence:
         item = self.items.get(item_id)
         if item is None:
             raise KeyError(f"unknown evidence item: {item_id}")
-        # A bare record is a claim, not evidence: it does not mark the item as
-        # executed, so it can never by itself produce an overall PASS.
+        # A bare record is a claim, not evidence: only NOT_RUN or MISSING may be
+        # recorded directly. PASS and FAIL can only come from execute(), which
+        # actually runs the mapped test. This prevents a caller from marking all
+        # items PASS without running any tests (the false-PASS hole).
+        if status in (EvidenceStatus.PASS, EvidenceStatus.FAIL):
+            raise ValueError(
+                f"record() cannot set {status.value}; use execute() to run the "
+                f"mapped test and record its real result"
+            )
         item.mark(status, detail)
         item.executed = False
         return item
