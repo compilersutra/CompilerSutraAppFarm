@@ -6,10 +6,13 @@ sys.path.insert(0, sys_path)
 from tanjiro.evidence import EvidenceItem, EvidenceStatus, QualityEvidence
 
 
-def _execute(ev: QualityEvidence, results: dict[str, EvidenceStatus]) -> QualityEvidence:
+def _execute(
+    ev: QualityEvidence, results: dict[str, EvidenceStatus]
+) -> QualityEvidence:
     """Record items as executed with the given results (the gate's runner)."""
-    for item_id, status in results.items():
-        ev.execute(item_id, runner=lambda _iid, s=status: s)
+    ev._default_runner = lambda iid: results.get(iid, EvidenceStatus.NOT_RUN)
+    for item_id in results:
+        ev.execute(item_id)
     return ev
 
 
@@ -18,7 +21,14 @@ def test_each_item_reports_independently():
     ev.record("A", EvidenceStatus.PASS, "two runs isolated")
     ev.record("B", EvidenceStatus.FAIL, "lock timed out")
     ev.record("C", EvidenceStatus.NOT_RUN)
-    _execute(ev, {"A": EvidenceStatus.PASS, "B": EvidenceStatus.FAIL, "C": EvidenceStatus.NOT_RUN})
+    _execute(
+        ev,
+        {
+            "A": EvidenceStatus.PASS,
+            "B": EvidenceStatus.FAIL,
+            "C": EvidenceStatus.NOT_RUN,
+        },
+    )
     assert ev.item("A").status == EvidenceStatus.PASS
     assert ev.item("B").status == EvidenceStatus.FAIL
     assert ev.item("C").status == EvidenceStatus.NOT_RUN
@@ -30,8 +40,14 @@ def test_each_item_reports_independently():
 
 def test_supported_statuses():
     ev = QualityEvidence()
-    for status in (EvidenceStatus.PASS, EvidenceStatus.FAIL, EvidenceStatus.MISSING, EvidenceStatus.NOT_RUN):
-        _execute(ev, {"A": status})
+    for status in (
+        EvidenceStatus.PASS,
+        EvidenceStatus.FAIL,
+        EvidenceStatus.MISSING,
+        EvidenceStatus.NOT_RUN,
+    ):
+        ev._default_runner = lambda iid, s=status: s
+        ev.execute("A")
         assert ev.item("A").status == status
 
 
@@ -61,7 +77,10 @@ def test_bare_record_all_pass_is_not_overall_pass():
 
 def test_aggregate_backward_compatible():
     ev = QualityEvidence()
-    _execute(ev, {"A": EvidenceStatus.PASS, "B": EvidenceStatus.FAIL, "C": EvidenceStatus.PASS})
+    _execute(
+        ev,
+        {"A": EvidenceStatus.PASS, "B": EvidenceStatus.FAIL, "C": EvidenceStatus.PASS},
+    )
     # D, E, F remain NOT_RUN (unexecuted) and count as red so green + red == total.
     agg = ev.aggregate()
     assert "green" in agg and "red" in agg and "total" in agg
@@ -109,8 +128,16 @@ def test_only_a_pass_rest_unrun_is_fail_overall():
 def test_item_reports_missing_when_test_module_missing():
     """Each item reports on its own: a missing test module forces item-level MISSING."""
     ev = QualityEvidence()
-    _execute(ev, {"B": EvidenceStatus.PASS, "C": EvidenceStatus.PASS,
-                 "D": EvidenceStatus.PASS, "E": EvidenceStatus.PASS, "F": EvidenceStatus.PASS})
+    _execute(
+        ev,
+        {
+            "B": EvidenceStatus.PASS,
+            "C": EvidenceStatus.PASS,
+            "D": EvidenceStatus.PASS,
+            "E": EvidenceStatus.PASS,
+            "F": EvidenceStatus.PASS,
+        },
+    )
     ev.items["A"].test_module = "tests/tanjiro/does_not_exist.py"
     agg = ev.aggregate()
     assert agg["items"]["A"]["status"] == "MISSING"
@@ -148,7 +175,16 @@ def test_item_to_dict_shape():
     item = EvidenceItem("A", "Run-scoped workspace isolation")
     item.mark(EvidenceStatus.PASS, "ok")
     d = item.to_dict()
-    assert set(d) == {"id", "name", "status", "detail", "test_module", "test_node", "evidence_path", "executed"}
+    assert set(d) == {
+        "id",
+        "name",
+        "status",
+        "detail",
+        "test_module",
+        "test_node",
+        "evidence_path",
+        "executed",
+    }
     assert d["id"] == "A"
     assert d["status"] == "PASS"
     assert d["executed"] is False

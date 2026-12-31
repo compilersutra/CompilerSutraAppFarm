@@ -100,23 +100,30 @@ def recover_stale_workspaces(max_age_seconds=3600) -> list:
     removed = []
     root = _temp_root()
     now = time.time()
-    for child in root.iterdir():
-        if not child.is_dir():
-            continue
-        meta = _read_owner(child)
-        if meta is None:
-            continue
-        if now - meta.get("created_at", now) < max_age_seconds:
-            continue
+    try:
+        children = list(root.iterdir())
+    except PermissionError:
+        return removed
+    for child in children:
         try:
-            _remove_protected_aware(child)
-            removed.append(str(child))
+            if not child.is_dir():
+                continue
+            meta = _read_owner(child)
+            if meta is None:
+                continue
+            if now - meta.get("created_at", now) < max_age_seconds:
+                continue
+            try:
+                _remove_protected_aware(child)
+                removed.append(str(child))
+            except PermissionError:
+                # An unreadable workspace (e.g. an unreadable subdirectory)
+                # must not fail the whole recovery; skip it and keep going.
+                continue
+            except (OSError, ValueError):
+                # Do not silently ignore other cleanup failures.
+                raise
         except PermissionError:
-            # An unreadable workspace (e.g. an unreadable subdirectory) must
-            # not fail the whole recovery; skip it and keep going.
+            # Guard against PermissionError from is_dir/_read_owner on Linux.
             continue
-        except (OSError, ValueError):
-            # Do not silently ignore other cleanup failures: re-raise so
-            # callers see them (never hide the original error).
-            raise
     return removed

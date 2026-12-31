@@ -3,6 +3,7 @@
 Each test exercises the actual Tanjiro/csfarm primitive that backs the guarantee
 rather than a proxy, so the evidence mapping points at tests that prove it.
 """
+
 import json
 import os
 import pathlib
@@ -29,7 +30,9 @@ def _write(path: pathlib.Path, data: bytes) -> None:
     path.write_bytes(data)
 
 
-def _make_owned(root: pathlib.Path, name: str, created_at: float | None = None) -> pathlib.Path:
+def _make_owned(
+    root: pathlib.Path, name: str, created_at: float | None = None
+) -> pathlib.Path:
     d = root / name
     d.mkdir(parents=True, exist_ok=True)
     meta = {
@@ -165,11 +168,17 @@ def test_e_env_isolation_no_leak_and_overlay():
     os.environ["TANJIRO_PROBE"] = "parent"
     try:
         iso = run_cli(
-            [sys.executable, "-c", "import os; print(os.environ.get('TANJIRO_PROBE','MISSING'))"],
+            [
+                sys.executable,
+                "-c",
+                "import os; print(os.environ.get('TANJIRO_PROBE','MISSING'))",
+            ],
             env={"TANJIRO_ONLY": "x"},
             isolated=True,
         )
-        assert iso["stdout"].strip() == "MISSING", "isolated env leaked a parent variable"
+        assert iso["stdout"].strip() == "MISSING", (
+            "isolated env leaked a parent variable"
+        )
 
         over = run_cli(
             [
@@ -181,7 +190,9 @@ def test_e_env_isolation_no_leak_and_overlay():
             env={"TANJIRO_ONLY": "y"},
         )
         first, second = over["stdout"].split()
-        assert first == "y" and second == "parent", "overlay dropped an unrelated parent variable"
+        assert first == "y" and second == "parent", (
+            "overlay dropped an unrelated parent variable"
+        )
     finally:
         del os.environ["TANJIRO_PROBE"]
 
@@ -189,6 +200,7 @@ def test_e_env_isolation_no_leak_and_overlay():
 # --- F: concurrent recipe execution ----------------------------------------
 def test_f_concurrent_execution_isolated_and_correct():
     """Concurrent runs all succeed and produce consistent, isolated results."""
+
     def task(_):
         r = run_cli([sys.executable, "-m", "csfarm.cli", "version"])
         return r["exit_code"], r["stdout"]

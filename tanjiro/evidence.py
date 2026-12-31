@@ -123,10 +123,19 @@ class QualityEvidence:
         source = items or ITEMS
         for item_id, item in source.items():
             self.items[item_id] = EvidenceItem(
-                item.id, item.name, item.status, item.detail, item.test_module, item.evidence_path
+                item.id,
+                item.name,
+                item.status,
+                item.detail,
+                item.test_module,
+                item.test_node,
+                item.evidence_path,
+                item.executed,
             )
 
-    def record(self, item_id: str, status: EvidenceStatus, detail: str = "") -> EvidenceItem:
+    def record(
+        self, item_id: str, status: EvidenceStatus, detail: str = ""
+    ) -> EvidenceItem:
         item = self.items.get(item_id)
         if item is None:
             raise KeyError(f"unknown evidence item: {item_id}")
@@ -153,25 +162,22 @@ class QualityEvidence:
         )
         return EvidenceStatus.PASS if proc.returncode == 0 else EvidenceStatus.FAIL
 
-    def execute(self, item_id: str, runner=None) -> EvidenceItem:
+    def execute(self, item_id: str) -> EvidenceItem:
         """Run the item's mapped test and record the real result.
 
-        ``runner`` receives the item id and returns an EvidenceStatus; the
-        default runner executes the mapped pytest module. Only an executed item
-        can contribute a PASS to the aggregate, so a caller cannot mark all
-        items PASS without running the tests.
+        Only an executed item can contribute a PASS to the aggregate, and the
+        mapped test is always the one that runs, so a caller cannot mark items
+        PASS without executing their tests.
         """
         item = self.items[item_id]
-        runner = runner or self._default_runner
-        status = runner(item_id)
+        status = self._default_runner(item_id)
         item.status = status
         item.executed = True
         return item
 
-    def execute_all(self, runner=None) -> "QualityEvidence":
-        runner = runner or self._default_runner
+    def execute_all(self) -> QualityEvidence:
         for item_id in self.items:
-            self.execute(item_id, runner)
+            self.execute(item_id)
         return self
 
     def item(self, item_id: str) -> EvidenceItem | None:
@@ -182,7 +188,14 @@ class QualityEvidence:
         # Report the honest resolved status, preserving the stored claim.
         if status != item.status:
             return EvidenceItem(
-                item.id, item.name, status, item.detail, item.test_module, item.evidence_path, item.executed
+                item.id,
+                item.name,
+                status,
+                item.detail,
+                item.test_module,
+                item.test_node,
+                item.evidence_path,
+                item.executed,
             )
         return item
 
