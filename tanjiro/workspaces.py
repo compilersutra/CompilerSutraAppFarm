@@ -95,13 +95,20 @@ def cleanup_workspace(path) -> bool:
     return True
 
 
-def recover_stale_workspaces(max_age_seconds=3600) -> list:
-    """Remove owned workspaces older than max_age_seconds. Returns removed paths."""
+def recover_stale_workspaces(
+    max_age_seconds=3600, root=None
+) -> list:
+    """Remove owned workspaces older than max_age_seconds. Returns removed paths.
+
+    ``root`` defaults to the system temp root. Callers with an isolated workspace
+    root should pass it so recovery cannot touch unrelated directories (e.g.
+    /tmp) when the test or caller supplies its own tree.
+    """
     removed = []
-    root = _temp_root()
+    base = Path(root).resolve() if root is not None else _temp_root()
     now = time.time()
     try:
-        children = list(root.iterdir())
+        children = list(base.iterdir())
     except PermissionError:
         return removed
     for child in children:
