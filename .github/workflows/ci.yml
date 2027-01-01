@@ -61,6 +61,18 @@ jobs:
       - name: Tanjiro tests
         run: pytest -q tests/tanjiro
 
+      - name: A-F quality evidence
+        env:
+          PYTHONPATH: .
+        run: python -m tanjiro.evidence --out results/tanjiro/af-evidence.json
+
+      - name: Upload A-F evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tanjiro-af-evidence
+          path: results/tanjiro/af-evidence.json
+
   # Every PR builds and tests the tier-1 CI subset (real apps, clang × baseline).
   build-test:
     runs-on: ubuntu-latest

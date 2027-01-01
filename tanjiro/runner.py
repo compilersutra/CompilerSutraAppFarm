@@ -143,3 +143,10 @@ def run_cli(args, cwd=None, timeout=30, *, max_output=10000, log_path=None,
         "truncated": stdout_truncated or stderr_truncated,
         "log_path": str(resolved_log_path) if resolved_log_path is not None else None,
     }
+
+
+def emit_quality_evidence(path="results/tanjiro/af-evidence.json"):
+    """Run mapped A–F proofs and write the executed evidence report."""
+    from tanjiro.evidence import run_quality_evidence
+
+    return run_quality_evidence(path)
