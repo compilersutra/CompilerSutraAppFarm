@@ -1,5 +1,6 @@
 import json
 import pathlib
+import subprocess
 import sys
 
 sys_path = str(pathlib.Path(__file__).resolve().parents[2])
@@ -12,6 +13,7 @@ from tanjiro.evidence import (  # noqa: E402
     QualityEvidence,
     run_quality_evidence,
 )
+from tanjiro.runner import emit_quality_evidence  # noqa: E402
 
 
 def _write_module(path: pathlib.Path, tests: dict[str, str]) -> pathlib.Path:
@@ -432,3 +434,56 @@ def test_real_run_emits_af_evidence(tmp_path):
         assert any("pytest" in part for part in execution["command"])
         assert execution["nonce"]
         assert execution["module_sha256"] and execution["node_sha256"]
+
+
+def test_cli_writes_executed_af_evidence(tmp_path):
+    """python -m tanjiro.evidence --out PATH must write executed A-F evidence."""
+    out = tmp_path / "cli-af-evidence.json"
+    proc = subprocess.run(
+        [sys.executable, "-m", "tanjiro.evidence", "--out", str(out)],
+        cwd=sys_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert out.is_file(), proc.stdout + proc.stderr
+    written = json.loads(out.read_text(encoding="utf-8"))
+    assert written["aggregate"]["overall"] == "PASS"
+    assert written["aggregate"]["green"] == 6
+    assert set(written["execution"]) == set("ABCDEF")
+    for item_id in "ABCDEF":
+        execution = written["execution"][item_id]
+        assert written["items"][item_id]["status"] == "PASS"
+        assert written["items"][item_id]["executed"] is True
+        assert execution["executed"] is True
+        assert execution["returncode"] == 0
+        assert any("pytest" in part for part in execution["command"])
+        assert execution["nonce"]
+    assert proc.returncode == 0
+
+
+def test_cli_requires_out_and_writes_nothing_without_it(tmp_path):
+    """A CLI invocation without --out must not pretend to emit a report."""
+    proc = subprocess.run(
+        [sys.executable, "-m", "tanjiro.evidence"],
+        cwd=sys_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode != 0
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_runner_emits_executed_af_evidence(tmp_path):
+    """The Tanjiro runner emit path writes executed A-F evidence."""
+    out = tmp_path / "runner-af-evidence.json"
+    payload = emit_quality_evidence(out)
+    assert out.is_file()
+    assert payload["aggregate"]["overall"] == "PASS"
+    assert payload["aggregate"]["green"] == 6
+    written = json.loads(out.read_text(encoding="utf-8"))
+    for item_id in "ABCDEF":
+        assert written["items"][item_id]["status"] == "PASS"
+        assert written["execution"][item_id]["executed"] is True
+        assert written["execution"][item_id]["returncode"] == 0

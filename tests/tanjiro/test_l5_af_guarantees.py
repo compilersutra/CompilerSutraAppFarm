@@ -257,6 +257,8 @@ def test_d_recover_skips_unreadable_workspace(tmp_path):
         # subdirectory must be skipped, not raise. Scope recovery to tmp_path so
         # it cannot touch unrelated workspaces under the system temp root.
         recover_stale_workspaces(max_age_seconds=0, root=tmp_path)
+        # Recovery skipped the unreadable tree; it must still be owned.
+        assert (d / OWNER_FILE).is_file()
     finally:
         locked.chmod(0o700)
         cleanup_workspace(d)

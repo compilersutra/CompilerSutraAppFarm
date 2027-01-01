@@ -28,8 +28,10 @@ than a stale PASS.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -156,6 +158,15 @@ def _module_digest(test_module: str) -> str:
 def _nodes_digest(test_nodes: list[str]) -> str:
     payload = "\n".join(test_nodes)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _pytest_env() -> dict[str, str]:
+    """Keep mapped pytest runs able to import csfarm and tanjiro."""
+    env = os.environ.copy()
+    extra = [str(_REPO_ROOT / "src"), str(_REPO_ROOT)]
+    current = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = os.pathsep.join([*extra, current] if current else extra)
+    return env
 
 
 def _nonce() -> str:
@@ -380,11 +391,17 @@ class QualityEvidence:
         before = (_module_digest(defn.test_module), _nodes_digest(list(defn.test_nodes)))
         try:
             proc = subprocess.run(
-                command, capture_output=True, text=True, check=False
+                command,
+                cwd=str(_REPO_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=600,
+                env=_pytest_env(),
+                check=False,
             )
             returncode: int | None = proc.returncode
             output = (proc.stdout or "") + (proc.stderr or "")
-        except OSError as exc:
+        except (OSError, subprocess.TimeoutExpired) as exc:
             returncode = None
             output = f"failed to run pytest: {exc}"
         after = (_module_digest(defn.test_module), _nodes_digest(list(defn.test_nodes)))
@@ -523,3 +540,24 @@ def run_quality_evidence(
         json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     return payload
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run mapped A–F proofs and write the executed evidence report."""
+    parser = argparse.ArgumentParser(
+        description="Run mapped A–F quality proofs and emit the evidence report."
+    )
+    parser.add_argument(
+        "--out",
+        required=True,
+        help="Path of the JSON evidence report to write.",
+    )
+    args = parser.parse_args(argv)
+    payload = run_quality_evidence(args.out)
+    aggregate = payload["aggregate"]
+    print(json.dumps(aggregate, indent=2, sort_keys=True))
+    return 0 if aggregate.get("overall") == "PASS" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

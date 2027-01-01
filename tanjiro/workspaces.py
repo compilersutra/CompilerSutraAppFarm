@@ -60,13 +60,22 @@ def _remove_protected_aware(path: Path) -> None:
     if _read_owner(path) is None:
         raise ValueError(f"refusing to delete unowned workspace: {path}")
 
+    # Keep the owner marker until the rest of the tree has been handled.
+    # Recovery skips a workspace on PermissionError; deleting the marker first
+    # would leave an unowned remnant that later cleanup refuses.
+    owner_path = path / OWNER_FILE
     for child in path.iterdir():
+        if child.name == OWNER_FILE:
+            continue
         if child.is_dir() and child.name in PROTECTED_NAMES:
             continue  # protect shared caches/evidence directories
         if child.is_dir():
             shutil.rmtree(child)
         else:
             child.unlink()
+
+    if owner_path.exists():
+        owner_path.unlink()
 
     with suppress(OSError):
         # Non-empty because protected subdirs remain; leave them in place.
