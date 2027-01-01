@@ -114,7 +114,7 @@ def test_owner_metadata_written(tmp_path):
 
 def _make_owned_dir(created_at=None):
     """Create a temp dir with owner metadata, controllable created_at."""
-    d = pathlib.Path(tempfile.mkdtemp(prefix="tanjiro-test-"))
+    d = pathlib.Path(tempfile.mkdtemp(prefix="tanjiro-test-")).resolve()
     meta = {
         "id": "testid",
         "prefix": "tanjiro-",
