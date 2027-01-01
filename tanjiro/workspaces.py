@@ -60,13 +60,22 @@ def _remove_protected_aware(path: Path) -> None:
     if _read_owner(path) is None:
         raise ValueError(f"refusing to delete unowned workspace: {path}")
 
+    # Keep the owner marker until the rest of the tree has been handled.
+    # Recovery skips a workspace on PermissionError; deleting the marker first
+    # would leave an unowned remnant that later cleanup refuses.
+    owner_path = path / OWNER_FILE
     for child in path.iterdir():
+        if child.name == OWNER_FILE:
+            continue
         if child.is_dir() and child.name in PROTECTED_NAMES:
             continue  # protect shared caches/evidence directories
         if child.is_dir():
             shutil.rmtree(child)
         else:
             child.unlink()
+
+    if owner_path.exists():
+        owner_path.unlink()
 
     with suppress(OSError):
         # Non-empty because protected subdirs remain; leave them in place.
@@ -95,23 +104,42 @@ def cleanup_workspace(path) -> bool:
     return True
 
 
-def recover_stale_workspaces(max_age_seconds=3600) -> list:
-    """Remove owned workspaces older than max_age_seconds. Returns removed paths."""
+def recover_stale_workspaces(
+    max_age_seconds=3600, root=None
+) -> list:
+    """Remove owned workspaces older than max_age_seconds. Returns removed paths.
+
+    ``root`` defaults to the system temp root. Callers with an isolated workspace
+    root should pass it so recovery cannot touch unrelated directories (e.g.
+    /tmp) when the test or caller supplies its own tree.
+    """
     removed = []
-    root = _temp_root()
+    base = Path(root).resolve() if root is not None else _temp_root()
     now = time.time()
-    for child in root.iterdir():
-        if not child.is_dir():
-            continue
-        meta = _read_owner(child)
-        if meta is None:
-            continue
-        if now - meta.get("created_at", now) < max_age_seconds:
-            continue
+    try:
+        children = list(base.iterdir())
+    except PermissionError:
+        return removed
+    for child in children:
         try:
-            _remove_protected_aware(child)
-            removed.append(str(child))
-        except (OSError, ValueError):
-            # Do not silently ignore: re-raise so callers see failures.
-            raise
+            if not child.is_dir():
+                continue
+            meta = _read_owner(child)
+            if meta is None:
+                continue
+            if now - meta.get("created_at", now) < max_age_seconds:
+                continue
+            try:
+                _remove_protected_aware(child)
+                removed.append(str(child))
+            except PermissionError:
+                # An unreadable workspace (e.g. an unreadable subdirectory)
+                # must not fail the whole recovery; skip it and keep going.
+                continue
+            except (OSError, ValueError):
+                # Do not silently ignore other cleanup failures.
+                raise
+        except PermissionError:
+            # Guard against PermissionError from is_dir/_read_owner on Linux.
+            continue
     return removed

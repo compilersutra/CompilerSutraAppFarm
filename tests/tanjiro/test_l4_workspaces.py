@@ -148,3 +148,36 @@ def test_recover_stale_workspaces_keeps_fresh():
         assert fresh.exists()
     finally:
         cleanup_workspace(fresh)
+
+
+def test_recover_keeps_owner_when_unreadable_subdir_blocks_removal(tmp_path):
+    """If recovery cannot finish, the workspace must stay owned.
+
+    A 0o000 subdirectory can make removal raise PermissionError after other
+    contents, including a first-listed owner file, would otherwise already
+    have been deleted. The owner marker must remain so a later cleanup can
+    still recognize the workspace as owned.
+    """
+    stale = tmp_path / "stale-unreadable"
+    stale.mkdir()
+    meta = {
+        "id": "testid",
+        "prefix": "tanjiro-",
+        "pid": os.getpid(),
+        "created_at": 0,
+        "path": str(stale.resolve()),
+    }
+    (stale / OWNER_FILE).write_text(json.dumps(meta), encoding="utf-8")
+    locked = stale / "locked"
+    locked.mkdir()
+    (locked / "f").write_text("x", encoding="utf-8")
+    locked.chmod(0o000)
+    try:
+        removed = recover_stale_workspaces(max_age_seconds=0, root=tmp_path)
+        assert str(stale) not in [str(pathlib.Path(p).resolve()) for p in removed]
+        assert stale.exists()
+        assert (stale / OWNER_FILE).is_file()
+    finally:
+        locked.chmod(0o700)
+        cleanup_workspace(stale)
+    assert not stale.exists()

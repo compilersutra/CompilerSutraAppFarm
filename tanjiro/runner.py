@@ -4,6 +4,20 @@ import signal
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
+
+DEFAULT_EVIDENCE_PATH = "results/tanjiro/af-evidence.json"
+
+
+def emit_quality_evidence(path: str | Path | None = None) -> dict[str, Any]:
+    """Run mapped A–F proofs and write the executed evidence report.
+
+    This is the runner emit path: it performs the real pytest proofs and
+    writes the JSON report, rather than returning an unexecuted claim.
+    """
+    from tanjiro.evidence import run_quality_evidence
+
+    return run_quality_evidence(path or DEFAULT_EVIDENCE_PATH)
 
 
 def _decode(value):
