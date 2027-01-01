@@ -22,12 +22,14 @@ import contextlib
 import json
 import shutil
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from tanjiro.cost import CostTracker
 from tanjiro.evidence import QualityEvidence
 from tanjiro.runner import run_cli
 from tanjiro.workspaces import OWNER_FILE, workspace
@@ -244,11 +246,16 @@ def apply_patch_to_workspace(workspace_dir: Path, patch_path: Path) -> bool:
 class RemediationSession:
     """Run one end-to-end remediation verification."""
 
-    def __init__(self, evidence: QualityEvidence | None = None) -> None:
+    def __init__(
+        self,
+        evidence: QualityEvidence | None = None,
+        cost_path: Path | None = None,
+    ) -> None:
         # Kept for API compatibility. Remediation evidence is persisted as a
         # JSON file under the retained workspace; the A-F gate's F item covers
         # concurrent execution, so it is deliberately not used here.
         self.evidence = evidence or QualityEvidence()
+        self.cost_path = Path(cost_path) if cost_path is not None else None
 
     def run(
         self,
@@ -273,6 +280,8 @@ class RemediationSession:
             The workspace and its evidence JSON are retained for audit.
         """
         remediation_id = uuid.uuid4().hex[:12]
+        started = time.time()
+        step_runs: list[tuple[str, dict[str, Any]]] = []
 
         # --- 1. Create / locate the deliberately failing fixture ---
         fixture = Path(fixture or create_fixture()).resolve()
@@ -287,6 +296,7 @@ class RemediationSession:
             else _validate_command(fixture_dir, source_name)
         )
         before = run_cli(base_cmd, cwd=fixture_dir, timeout=CMD_TIMEOUT)
+        step_runs.append(("before", before))
         before_ok = _succeeded(before)
 
         workspace_path: Path | None = None
@@ -343,6 +353,7 @@ class RemediationSession:
                                 base_cmd, fixture, ws_copy, ws, source_name, custom
                             )
                             after = run_cli(after_cmd, cwd=ws, timeout=CMD_TIMEOUT)
+                            step_runs.append(("after", after))
                             after_ok = _succeeded(after)
 
                             # --- 6. Stricter regression check on the patched copy ---
@@ -360,6 +371,7 @@ class RemediationSession:
                                 regression_run = run_cli(
                                     regression_cmd, cwd=ws, timeout=REGRESSION_TIMEOUT
                                 )
+                                step_runs.append(("regression", regression_run))
                                 regression = _regression_payload(
                                     regression_run, ws_copy, source_name
                                 )
@@ -392,6 +404,7 @@ class RemediationSession:
                 )
                 # --- 7./8. Persist evidence and the original/patched sources ---
                 self._record_evidence(result, ws)
+                self._record_cost(result, ws, started, step_runs)
         except Exception as exc:  # noqa: BLE001
             result = RemediationResult(
                 remediation_id=remediation_id,
@@ -404,6 +417,15 @@ class RemediationSession:
                 status=RemediationStatus.ERROR,
                 detail=f"remediation errored: {exc}",
             )
+            if self.cost_path is not None or (
+                workspace_path is not None and Path(workspace_path).exists()
+            ):
+                self._record_cost(
+                    result,
+                    Path(workspace_path) if workspace_path is not None else None,
+                    started,
+                    step_runs,
+                )
 
         # The workspace context manager discards non-protected contents and the
         # owner file. Remediation retains the workspace for audit, so restore
@@ -447,3 +469,53 @@ class RemediationSession:
             encoding="utf-8",
         )
         return evidence_path
+
+    def _cost_tracker(self, ws: Path | None) -> CostTracker | None:
+        if self.cost_path is not None:
+            return CostTracker(self.cost_path)
+        if ws is None:
+            return None
+        evidence_dir = ws / EVIDENCE_DIR
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+        return CostTracker(evidence_dir / "cost.json")
+
+    def _record_cost(
+        self,
+        result: RemediationResult,
+        ws: Path | None,
+        started: float,
+        step_runs: list[tuple[str, dict[str, Any]]],
+    ) -> None:
+        """Persist measured duration, retries, status, and latency for this run."""
+        tracker = self._cost_tracker(ws)
+        if tracker is None:
+            return
+        item_id = Path(result.fixture_path).name
+        prior = len(tracker.by_item(item_id))
+        retries = prior
+        for step, run in step_runs:
+            tracker.record_cli_result(
+                result.remediation_id,
+                f"{item_id}:{step}",
+                run,
+                retries=0,
+                detail=step,
+            )
+        duration_sec = round(time.time() - started, 3)
+        measured = sum(float(run.get("duration_sec") or 0.0) for _, run in step_runs)
+        if measured > 0:
+            duration_sec = round(measured, 3)
+        succeeded = (
+            result.status == RemediationStatus.RESOLVED
+            and _succeeded(result.after)
+            and bool(result.regression and result.regression.get("passed"))
+        )
+        tracker.record_verified(
+            result.remediation_id,
+            item_id,
+            succeeded=succeeded,
+            duration_sec=duration_sec,
+            retries=retries,
+            detail=result.status.value,
+            status="failed" if not succeeded else "ok",
+        )
