@@ -40,22 +40,42 @@ class EvidenceItem:
     detail: str = ""
     test_module: str = ""
     evidence_path: str | None = None
+    executed: bool = False
 
     def mark(self, status: EvidenceStatus, detail: str = "") -> EvidenceItem:
+        # A manual claim does not constitute execution; it is not a verified PASS.
         self.status = status
         if detail:
             self.detail = detail
         return self
 
+    def mark_executed(self, status: EvidenceStatus, detail: str = "") -> EvidenceItem:
+        """Record a genuine execution result (only execute() may call this)."""
+        self.status = status
+        self.executed = True
+        if detail:
+            self.detail = detail
+        return self
+
     def to_dict(self) -> dict[str, Any]:
+        # Resolve MISSING so to_dict agrees with item(): a missing/directory test
+        # module can never be reported as PASS.
+        status = self._resolve_status()
         return {
             "id": self.id,
             "name": self.name,
-            "status": self.status.value,
+            "status": status.value,
             "detail": self.detail,
             "test_module": self.test_module,
             "evidence_path": self.evidence_path,
+            "executed": self.executed,
         }
+
+    def _resolve_status(self) -> EvidenceStatus:
+        # A missing or directory test module can never produce PASS; it is MISSING.
+        if not self.test_module or not _test_exists(self.test_module):
+            return EvidenceStatus.MISSING
+        return self.status
 
 
 # Item id -> definition. Order is stable for reporting.
@@ -100,7 +120,8 @@ def _test_exists(test_module: str) -> bool:
     candidate = Path(test_module)
     if not candidate.is_absolute():
         candidate = _REPO_ROOT / candidate
-    return candidate.exists()
+    # Must be an existing regular file (a directory or missing path is not a valid test module)
+    return candidate.is_file() and not candidate.is_dir()
 
 
 class QualityEvidence:
@@ -129,18 +150,59 @@ class QualityEvidence:
         # Each item reports on its own: a missing test module forces MISSING
         # even when the caller recorded PASS. Return a resolved copy so the
         # stored claim is preserved but the reported status is honest.
-        if status != item.status:
+        if status != item.status or status.value != "PASS" and not item.executed:
             return EvidenceItem(
-                item.id, item.name, status, item.detail, item.test_module, item.evidence_path
+                item.id, item.name, status, item.detail, item.test_module, item.evidence_path, item.executed
             )
         return item
 
     def _resolve_status(self, item_id: str) -> EvidenceStatus:
         item = self.items[item_id]
-        # A missing test module can never produce PASS; it is MISSING.
+        # A missing or directory test module can never produce PASS; it is MISSING.
         if not item.test_module or not _test_exists(item.test_module):
             return EvidenceStatus.MISSING
+        # A claimed PASS that was never actually executed is NOT a verified PASS.
+        if item.status == EvidenceStatus.PASS and not item.executed:
+            return EvidenceStatus.NOT_RUN
         return item.status
+
+    def mark_executed(self, item_id: str, status: EvidenceStatus, detail: str = "") -> EvidenceItem:
+        item = self.items.get(item_id)
+        if item is None:
+            raise KeyError(f"unknown evidence item: {item_id}")
+        return item.mark_executed(status, detail)
+
+    def execute(self, item_id: str) -> EvidenceItem | None:
+        """Actually run the item's mapped test module and record the result.
+
+        This is the only path that may set a verified PASS: it runs pytest on
+        the item's test_module and records the real outcome.
+        """
+        item = self.items.get(item_id)
+        if item is None:
+            return None
+        import subprocess
+        import sys
+        # A missing or directory test module is MISSING, not PASS.
+        if not item.test_module or not _test_exists(item.test_module):
+            item.mark_executed(EvidenceStatus.MISSING, "test module missing or not a file")
+            return item
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", item.test_module, "-q"],
+            cwd=str(_REPO_ROOT),
+            capture_output=True, text=True, timeout=600,
+        )
+        if proc.returncode == 0:
+            item.mark_executed(EvidenceStatus.PASS, "pytest passed")
+        else:
+            item.mark_executed(EvidenceStatus.FAIL, f"pytest exit {proc.returncode}")
+        return item
+
+    def execute_all(self) -> dict[str, Any]:
+        """Execute every item's mapped test, then aggregate."""
+        for item_id in sorted(self.items):
+            self.execute(item_id)
+        return self.aggregate()
 
     def aggregate(self) -> dict[str, Any]:
         """Return backward-compatible aggregate plus per-item evidence.
@@ -165,8 +227,10 @@ class QualityEvidence:
             per_item[item_id] = entry
             counts[status.value] += 1
         total = sum(counts.values())
-        # Overall is PASS only when every item was executed and passed.
-        overall = "PASS" if total > 0 and counts["PASS"] == total else "FAIL"
+        # Overall is PASS only when every item was genuinely executed and passed.
+        overall = "PASS" if total > 0 and counts["PASS"] == total and all(
+            self.items[i].executed for i in self.items
+        ) else "FAIL"
         # Backward-compatible scoring: anything that is not a confirmed PASS is red,
         # so green + red always equals total and never-run checks are never hidden.
         red = counts["FAIL"] + counts["NOT_RUN"] + counts["MISSING"]
